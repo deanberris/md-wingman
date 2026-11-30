@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::text::{
     MarkdownExtensions, RangeHighlight, RenderedText, TextView, TextViewState,
@@ -37,6 +37,8 @@ pub enum Align {
 
 /// The gap left above a place scrolled to the top.
 const TOP_GAP: f32 = 24.;
+/// How long a selection still counts after a click elsewhere cleared it.
+const SELECTION_GRACE: Duration = Duration::from_millis(400);
 /// How long the place gone to stays lit, so the eye finds it even when
 /// nothing had to scroll.
 const FLASH: Duration = Duration::from_millis(1200);
@@ -65,9 +67,21 @@ pub struct Preview {
     /// scroll to a block a plugin draws, but a view inside one can be
     /// scrolled to.
     footnote_views: HashMap<String, Entity<TextViewState>>,
+    /// The place just gone to, lit for a moment, as a range of the
+    /// document.
+    flash: Option<Range<usize>>,
     /// Counts the places gone to, so only the latest one's flash is
     /// cleared when its time is up.
     flashes: usize,
+    /// What is painted in the view now, and the rendering it was painted
+    /// on, to paint again only when either changes.
+    painted: Vec<(Range<usize>, Hsla)>,
+    painted_on: Option<RenderedText>,
+    /// The last selection seen in the view, and when it went away. A click
+    /// on a button outside the text clears the view's selection before the
+    /// button hears of it, so the selection counts for a moment longer.
+    selection: Option<(Range<usize>, Option<Instant>)>,
+    _observe_self: Subscription,
     _observe: Subscription,
 }
 
@@ -76,7 +90,11 @@ impl Preview {
         let state = cx.new(|cx| TextViewState::markdown("", cx).selectable(true));
         // A parse landing announces itself here, so a scroll that was
         // waiting for it can go ahead.
-        let observe = cx.observe(&state, |this, _, cx| this.flush_preview_reveal(cx));
+        let observe = cx.observe(&state, |this, _, cx| {
+            this.flush_preview_reveal(cx);
+            this.refresh_preview_highlights(cx);
+            this.preview_selection_changed(cx);
+        });
         Preview {
             state,
             scroll: ScrollHandle::new(),
@@ -86,7 +104,13 @@ impl Preview {
             footnotes: Vec::new(),
             outline: Vec::new(),
             footnote_views: HashMap::new(),
+            flash: None,
             flashes: 0,
+            painted: Vec::new(),
+            painted_on: None,
+            selection: None,
+            // Findings come, go and move with the workspace's own changes.
+            _observe_self: cx.observe_self(|this, cx| this.refresh_preview_highlights(cx)),
             _observe: observe,
         }
     }
@@ -118,6 +142,10 @@ impl Workspace {
         let text = self.text(cx);
         let (_, body) = split_front_matter(&text);
         self.preview.body_start = text.len() - body.len();
+        if self.preview.state.read(cx).rendered_text().source() != body {
+            // Ranges of the old text mean nothing in the new.
+            self.preview.selection = None;
+        }
         self.preview.footnotes = footnotes::marks(body);
         self.preview.outline = outline::outline(body);
         self.sync_footnote_views(body, cx);
@@ -237,35 +265,126 @@ impl Workspace {
         };
         let start = self.preview.body_start;
         let range = start + range.start..start + range.end;
-        self.reveal_in_preview(range.clone(), Align::Top, cx);
-        self.flash_in_preview(range, cx);
+        self.show_in_preview(range, cx);
+    }
+
+    /// Scrolls the preview to a range of the document and lights it for a
+    /// moment.
+    pub(crate) fn show_in_preview(&mut self, source: Range<usize>, cx: &mut Context<Self>) {
+        self.reveal_in_preview(source.clone(), Align::Top, cx);
+        self.flash_in_preview(source, cx);
     }
 
     /// Lights a range of the document in the preview for a moment.
     fn flash_in_preview(&mut self, source: Range<usize>, cx: &mut Context<Self>) {
-        let Some(range) = self.preview_range(source, cx) else {
-            return;
-        };
-        let color = cx.theme().selection;
-        let lit = self.preview.state.update(cx, |state, cx| {
-            state.set_range_highlights([RangeHighlight::new(range, color)], cx)
-        });
-        if lit.is_err() {
-            return;
-        }
+        self.preview.flash = Some(source);
         self.preview.flashes += 1;
         let flash = self.preview.flashes;
+        self.refresh_preview_highlights(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
                 if this.preview.flashes == flash {
-                    this.preview
-                        .state
-                        .update(cx, |state, cx| state.clear_range_highlights(cx));
+                    this.preview.flash = None;
+                    this.refresh_preview_highlights(cx);
                 }
             });
         })
         .detach();
+    }
+
+    /// Paints the findings whose words are in the document, as the editor
+    /// does, and the place just gone to.
+    pub(crate) fn refresh_preview_highlights(&mut self, cx: &mut Context<Self>) {
+        if self.mode != ViewMode::Preview {
+            return;
+        }
+        let text = self.text(cx);
+        let Some(body) = text.get(self.preview.body_start..) else {
+            return;
+        };
+        let Some(rendered) = self.preview.rendered(body, cx) else {
+            // Still parsing an edit: the view's next change paints.
+            return;
+        };
+        let mut wanted = Vec::new();
+        for finding in self.findings.iter().filter(|f| f.visible()) {
+            let Some(color) = finding.preview_color() else {
+                continue;
+            };
+            let range = self.finding_range(finding.id, cx);
+            if let Some(range) = range.and_then(|range| self.preview_range(range, cx)) {
+                wanted.push((range, color));
+            }
+        }
+        // Last, so it shows over a finding it lands on.
+        let flash = self.preview.flash.clone();
+        if let Some(range) = flash.and_then(|range| self.preview_range(range, cx)) {
+            wanted.push((range, cx.theme().selection));
+        }
+        if self.preview.painted == wanted && self.preview.painted_on.as_ref() == Some(&rendered) {
+            return;
+        }
+        let highlights = wanted
+            .iter()
+            .map(|(range, color)| RangeHighlight::new(range.clone(), *color));
+        let painted = self.preview.state.update(cx, |state, cx| {
+            state.set_range_highlights(highlights.collect::<Vec<_>>(), cx)
+        });
+        if let Err(e) = painted {
+            log::warn!("couldn't paint the preview's highlights: {e:?}");
+            return;
+        }
+        self.preview.painted = wanted;
+        self.preview.painted_on = Some(rendered);
+    }
+
+    /// What is selected in the preview, as a range of the document.
+    pub(crate) fn preview_selection(&self, cx: &App) -> Option<Range<usize>> {
+        let (selected, gone) = self.preview.selection.clone()?;
+        let now = cx.background_executor().now();
+        if gone.is_some_and(|gone| now.duration_since(gone) > SELECTION_GRACE) {
+            return None;
+        }
+        let start = self.preview.body_start;
+        Some(start + selected.start..start + selected.end)
+    }
+
+    /// Keeps up with the view's selection. The fact-checks under it show
+    /// in the sidebar, as those under the editor's cursor do.
+    fn preview_selection_changed(&mut self, cx: &mut Context<Self>) {
+        if self.mode != ViewMode::Preview {
+            return;
+        }
+        let selected = self.preview.state.read(cx).selected_source_range();
+        match selected.filter(|range| !range.is_empty()) {
+            Some(range) => self.preview.selection = Some((range, None)),
+            None => {
+                let now = cx.background_executor().now();
+                if let Some((_, gone)) = &mut self.preview.selection {
+                    gone.get_or_insert(now);
+                }
+            }
+        }
+        self.cursor_claims_changed(cx);
+    }
+
+    /// Selects everything in the preview, for tests.
+    #[cfg(test)]
+    pub(crate) fn preview_select_all(&mut self, cx: &mut Context<Self>) {
+        self.preview
+            .state
+            .update(cx, |state, cx| state.select_all(cx));
+    }
+
+    /// The words painted in the preview, for tests.
+    #[cfg(test)]
+    pub(crate) fn preview_painted(&self, cx: &App) -> Vec<String> {
+        let rendered = self.preview.state.read(cx).rendered_text();
+        let painted = self.preview.painted.iter();
+        painted
+            .map(|(range, _)| rendered.as_str()[range.clone()].to_string())
+            .collect()
     }
 
     /// Shows or hides the outline beside the preview.
@@ -291,8 +410,7 @@ impl Workspace {
         }
         let start = self.preview.body_start;
         let range = start + entry.range.start..start + entry.range.end;
-        self.reveal_in_preview(range.clone(), Align::Top, cx);
-        self.flash_in_preview(range, cx);
+        self.show_in_preview(range, cx);
     }
 
     /// The outline's entries as the pane lists them, for tests.

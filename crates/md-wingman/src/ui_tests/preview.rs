@@ -5,6 +5,7 @@ use gpui_kit::{TestAppContext, px};
 
 use super::*;
 use crate::preview::Align;
+use crate::workspace::ViewMode;
 
 /// Enough paragraphs to fill the window several times over.
 fn long_document() -> &'static str {
@@ -307,4 +308,132 @@ fn the_outline_can_be_hidden_and_follows_the_document(cx: &mut TestAppContext) {
     h.update(cx, |ws, window, cx| ws.set_text_for_test("", window, cx));
     settle(&h, cx);
     assert!(!h.exists(cx, "outline-0"));
+}
+
+const TYPOS: &str = "Their are *three* towers in teh city.\n\nThe tallest was built in 1890.\n";
+
+#[gpui_kit::test]
+fn findings_are_painted_in_the_preview_as_in_the_editor(cx: &mut TestAppContext) {
+    let h = open(
+        cx,
+        Setup {
+            text: TYPOS,
+            ..Default::default()
+        },
+    );
+    h.cursor_at(cx, "three");
+    h.click(cx, "run-copy-edit");
+    h.assistant.send(
+        0,
+        copy_edit_reply(&[("Their are", "There are"), ("teh", "the")]),
+    );
+    cx.run_until_parked();
+    h.cursor_at(cx, "tallest");
+    h.click(cx, "run-fact-check");
+    h.assistant.send(
+        1,
+        fact_check_reply(&[("The tallest was built in 1890.", "disputed")]),
+    );
+    cx.run_until_parked();
+
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    let mut painted = h.read(cx, |ws, cx| ws.preview_painted(cx));
+    painted.sort();
+    assert_eq!(
+        painted,
+        ["The tallest was built in 1890.", "Their are", "teh"]
+    );
+
+    // A finding that goes away takes its paint with it.
+    let id = h.finding_id(cx, "teh");
+    h.update(cx, |ws, _, cx| ws.dismiss_finding(id, cx));
+    settle(&h, cx);
+    let painted = h.read(cx, |ws, cx| ws.preview_painted(cx));
+    assert!(!painted.contains(&"teh".to_string()), "{painted:?}");
+    assert_eq!(painted.len(), 2);
+}
+
+#[gpui_kit::test]
+fn a_selection_in_the_preview_is_checked_there(cx: &mut TestAppContext) {
+    let h = open(
+        cx,
+        Setup {
+            text: TYPOS,
+            ..Default::default()
+        },
+    );
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    h.update(cx, |ws, _, cx| ws.preview_select_all(cx));
+    settle(&h, cx);
+    // Clicking the button clears the selection in the text, which still
+    // counts for the click.
+    h.click(cx, "run-fact-check");
+    assert_eq!(h.read(cx, |ws, _| ws.mode), ViewMode::Preview);
+    assert_eq!(h.assistant.request_count(), 1);
+    assert_eq!(h.assistant.requests()[0].1, TYPOS);
+
+    h.assistant.send(
+        0,
+        fact_check_reply(&[("The tallest was built in 1890.", "false")]),
+    );
+    cx.run_until_parked();
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.mode), ViewMode::Preview);
+    assert_eq!(
+        h.read(cx, |ws, cx| ws.preview_painted(cx)),
+        ["The tallest was built in 1890."]
+    );
+    // The selection stands in for the cursor: its fact-checks count as
+    // the ones "at the cursor".
+    let id = h.finding_id(cx, "The tallest was built in 1890.");
+    h.update(cx, |ws, _, cx| ws.preview_select_all(cx));
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, cx| ws.claims_at_cursor(cx)), [id]);
+
+    // With nothing selected there's no saying which paragraph is meant, so
+    // the check goes back to the editor's cursor.
+    h.wait(cx, 1000);
+    h.click(cx, "mode-raw");
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    h.wait(cx, 1000);
+    h.press(cx, &shortcut("e"));
+    assert_eq!(h.read(cx, |ws, _| ws.mode), ViewMode::Raw);
+}
+
+#[gpui_kit::test]
+fn showing_a_finding_from_the_sidebar_scrolls_the_preview_to_it(cx: &mut TestAppContext) {
+    let mut text = String::from(long_document());
+    text.push_str("Their are three towers.\n");
+    let text: &'static str = text.leak();
+    let h = open(
+        cx,
+        Setup {
+            text,
+            ..Default::default()
+        },
+    );
+    h.cursor_at(cx, "three towers");
+    h.click(cx, "run-copy-edit");
+    h.assistant
+        .send(0, copy_edit_reply(&[("Their are", "There are")]));
+    cx.run_until_parked();
+    // Open the preview at the top.
+    h.cursor_at(cx, "Paragraph number 0 ");
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.preview_scrolled()), px(0.));
+
+    let id = h.finding_id(cx, "Their are");
+    h.update(cx, |ws, window, cx| ws.reveal_finding(id, window, cx));
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.mode), ViewMode::Preview);
+    assert!(h.read(cx, |ws, _| ws.preview_scrolled()) > px(1000.));
+    // Lit for a moment on top of its own paint, then only its own.
+    assert_eq!(h.read(cx, |ws, cx| ws.preview_painted(cx)).len(), 2);
+    h.wait(cx, 1500);
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, cx| ws.preview_painted(cx)), ["Their are"]);
 }

@@ -93,11 +93,17 @@ impl Workspace {
             self.set_notice("The assistant isn't running", cx);
             return;
         }
-        if self.mode == ViewMode::Preview {
+        let text = self.text(cx);
+        // A selection in the preview is checked there. Without one there is
+        // no cursor to say which paragraph, so go back to the editor's.
+        let selected = match self.mode {
+            ViewMode::Preview => self.preview_selection(cx),
+            ViewMode::Raw => None,
+        };
+        if selected.is_none() && self.mode == ViewMode::Preview {
             self.set_mode(ViewMode::Raw, window, cx);
         }
-        let text = self.text(cx);
-        let selection = self.editor().read(cx).selected_range();
+        let selection = selected.unwrap_or_else(|| self.editor().read(cx).selected_range());
         let passage = passage_range(&text, selection);
         if text[passage.clone()].trim().is_empty() {
             self.set_notice("Select some text, or put the cursor in a paragraph", cx);

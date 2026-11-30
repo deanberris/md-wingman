@@ -139,13 +139,7 @@ impl Workspace {
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             // The editor doesn't announce cursor moves, so watch it for the
             // sidebar's "at the cursor" section.
-            cx.observe(&editor, |this, _, cx| {
-                let claims = this.claims_at_cursor(cx);
-                if claims != this.cursor_claims {
-                    this.cursor_claims = claims;
-                    cx.notify();
-                }
-            }),
+            cx.observe(&editor, |this, _, cx| this.cursor_claims_changed(cx)),
             // Follow the system's light or dark mode, when asked to.
             cx.observe_window_appearance(window, |this, window, cx| {
                 this.apply_appearance(window, cx)
@@ -327,6 +321,16 @@ impl Workspace {
     fn document_changed(&mut self, cx: &mut Context<Self>) {
         if self.mode == ViewMode::Preview {
             self.sync_preview(cx);
+        }
+    }
+
+    /// Re-renders the sidebar when the fact-checks under the cursor (or
+    /// the preview's selection) are different ones.
+    pub(crate) fn cursor_claims_changed(&mut self, cx: &mut Context<Self>) {
+        let claims = self.claims_at_cursor(cx);
+        if claims != self.cursor_claims {
+            self.cursor_claims = claims;
+            cx.notify();
         }
     }
 
