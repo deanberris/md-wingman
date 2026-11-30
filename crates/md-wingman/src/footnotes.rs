@@ -71,12 +71,6 @@ fn marks_in_line(line: &str, start: usize, indent: usize, found: &mut Vec<Mark>)
     }
 }
 
-/// Where the footnote labelled `label` is.
-pub fn definition(marks: &[Mark], label: &str) -> Option<Range<usize>> {
-    let mark = marks.iter().find(|m| m.definition && m.label == label)?;
-    Some(mark.range.clone())
-}
-
 /// Where the references to the footnote labelled `label` are.
 pub fn citations<'a>(marks: &'a [Mark], label: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     marks
@@ -181,6 +175,20 @@ impl MarkdownPlugin for FootnotePlugin {
             .0
             .read_with(cx, |ws, _| ws.preview.citation_count(&key))
             .unwrap_or(0);
+        // The workspace's view of the text can be scrolled to; one made
+        // here is only for the moment before the workspace has caught up.
+        let body = self
+            .0
+            .read_with(cx, |ws, _| ws.footnote_view(&key))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| {
+                TextView::markdown(
+                    ElementId::Name(format!("footnote-body-{key}").into()),
+                    footnote.body.clone(),
+                )
+                .selectable(true)
+            });
         let back = (0..cited).map(|nth| {
             let (workspace, key) = (self.0.clone(), key.clone());
             Button::new(ElementId::Name(format!("footnote-back-{key}-{nth}").into()))
@@ -202,15 +210,7 @@ impl MarkdownPlugin for FootnotePlugin {
                     .text_color(cx.theme().muted_foreground)
                     .child(SharedString::from(format!("[{}]", footnote.label))),
             )
-            .child(
-                div().flex_1().min_w_0().child(
-                    TextView::markdown(
-                        ElementId::Name(format!("footnote-body-{key}").into()),
-                        footnote.body.clone(),
-                    )
-                    .selectable(true),
-                ),
-            )
+            .child(div().flex_1().min_w_0().child(body))
             .children(back)
             .into_any_element()
     }
@@ -218,7 +218,7 @@ impl MarkdownPlugin for FootnotePlugin {
 
 /// What a footnote says: its source without the `[^label]:`, and without
 /// the indent its later lines need to stay part of it.
-fn footnote_body(source: &str) -> String {
+pub fn footnote_body(source: &str) -> String {
     let after = source.split_once("]:").map_or(source, |(_, rest)| rest);
     after
         .trim_start()
@@ -233,7 +233,7 @@ fn footnote_body(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{citations, definition, footnote_body, marks};
+    use super::{citations, footnote_body, marks};
 
     #[test]
     fn finds_references_and_footnotes() {
@@ -253,9 +253,7 @@ mod tests {
                 ("[^a]", false)
             ]
         );
-        assert_eq!(&text[definition(&found, "b").unwrap()], "[^b]");
         assert_eq!(citations(&found, "a").count(), 2);
-        assert_eq!(definition(&found, "c"), None);
     }
 
     #[test]

@@ -22,6 +22,8 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
+# The preview's outline of blocks: the parser gpui-kit's Markdown view uses.
+markdown = "1"
 # Jev pre-filter: a small blocking HTTP client, and the macOS Keychain for its key.
 ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["apple-native"] }

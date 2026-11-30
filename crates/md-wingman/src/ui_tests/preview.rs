@@ -218,3 +218,93 @@ fn a_reference_without_a_footnote_is_plain_text(cx: &mut TestAppContext) {
         &rendered[..80]
     );
 }
+
+#[gpui_kit::test]
+fn the_outline_lists_every_block_and_goes_to_it(cx: &mut TestAppContext) {
+    let mut text = String::from("# Opening\n\nThe first paragraph.\n\n");
+    text.push_str(long_document());
+    text.push_str("## Later on\n\n> A quoted remark.\n\n- One\n- Two\n\n");
+    text.push_str(long_document());
+    let text: &'static str = text.leak();
+    let h = open(
+        cx,
+        Setup {
+            text,
+            ..Default::default()
+        },
+    );
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+
+    let labels = h.read(cx, |ws, _| ws.outline_labels());
+    assert_eq!(
+        labels[..3],
+        [
+            "# Opening",
+            "¶ The first paragraph.",
+            "¶ Paragraph number 0 of the long document."
+        ]
+    );
+    let quote = labels
+        .iter()
+        .position(|l| l == "“ A quoted remark.")
+        .unwrap();
+    assert_eq!(labels[quote - 1], "# Later on");
+    assert_eq!(labels[quote + 1], "• One");
+
+    // Not only headings: the quote and the list are places to go.
+    assert_eq!(h.read(cx, |ws, _| ws.preview_scrolled()), px(0.));
+    h.update(cx, |ws, _, cx| ws.go_to_block(quote, cx));
+    settle(&h, cx);
+    let at_quote = h.read(cx, |ws, _| ws.preview_scrolled());
+    assert!(at_quote > px(1000.), "scrolled {at_quote:?}");
+    // A block already in sight is lit where it is, without scrolling.
+    h.update(cx, |ws, _, cx| ws.go_to_block(quote + 1, cx));
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.preview_scrolled()), at_quote);
+
+    // Clicking an entry in the pane does the same.
+    h.click(cx, "outline-0");
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.preview_scrolled()), px(0.));
+    h.click(cx, "outline-35");
+    settle(&h, cx);
+    assert!(h.read(cx, |ws, _| ws.preview_scrolled()) > px(0.));
+}
+
+#[gpui_kit::test]
+fn the_outline_can_be_hidden_and_follows_the_document(cx: &mut TestAppContext) {
+    let h = open(
+        cx,
+        Setup {
+            text: "# Title\n\nSome text.\n",
+            ..Default::default()
+        },
+    );
+    // It belongs to the preview: the raw editor has none.
+    assert!(!h.exists(cx, "outline-0"));
+    assert!(!h.exists(cx, "toggle-outline"));
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    assert!(h.exists(cx, "outline-1"));
+
+    h.click(cx, "toggle-outline");
+    assert!(!h.exists(cx, "outline-0"));
+    assert!(!h.read(cx, |ws, _| ws.settings.preview_outline));
+    h.press(cx, &shortcut("shift-o"));
+    assert!(h.exists(cx, "outline-0"));
+
+    h.update(cx, |ws, window, cx| {
+        ws.set_text_for_test("Only a paragraph now.", window, cx)
+    });
+    settle(&h, cx);
+    assert_eq!(
+        h.read(cx, |ws, _| ws.outline_labels()),
+        ["¶ Only a paragraph now."]
+    );
+
+    // Nothing to list, nothing drawn.
+    h.update(cx, |ws, window, cx| ws.set_text_for_test("", window, cx));
+    settle(&h, cx);
+    assert!(!h.exists(cx, "outline-0"));
+}

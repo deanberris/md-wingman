@@ -667,6 +667,17 @@ impl Workspace {
             .child(
                 h_flex()
                     .gap_1()
+                    .when(self.mode == ViewMode::Preview, |row| {
+                        row.child(
+                            Button::new("toggle-outline")
+                                .label("Outline")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.on_toggle_outline(&crate::ToggleOutline, window, cx)
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("mode-raw")
                             .label("Raw")
@@ -808,6 +819,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_toggle_preview))
             .on_action(cx.listener(Self::on_toggle_ruler))
+            .on_action(cx.listener(Self::on_toggle_outline))
             .on_action(cx.listener(Self::on_reflow))
             .on_action(cx.listener(Self::on_bold))
             .on_action(cx.listener(Self::on_italic))
