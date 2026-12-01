@@ -10,9 +10,11 @@ use std::ops::Range;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{
-    MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView, markdown_ast,
+    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
+    TextView, markdown_ast,
 };
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::workspace::Workspace;
@@ -71,12 +73,6 @@ fn marks_in_line(line: &str, start: usize, indent: usize, found: &mut Vec<Mark>)
     }
 }
 
-/// Where the footnote labelled `label` is.
-pub fn definition(marks: &[Mark], label: &str) -> Option<Range<usize>> {
-    let mark = marks.iter().find(|m| m.definition && m.label == label)?;
-    Some(mark.range.clone())
-}
-
 /// Where the references to the footnote labelled `label` are.
 pub fn citations<'a>(marks: &'a [Mark], label: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     marks
@@ -84,6 +80,11 @@ pub fn citations<'a>(marks: &'a [Mark], label: &'a str) -> impl Iterator<Item = 
         .filter(move |m| !m.definition && m.label == label)
         .map(|m| m.range.clone())
 }
+
+/// A reference's marker: how big it is beside the text it sits in, and
+/// how far it is raised, both as shares of that text's size.
+const MARKER_SCALE: f32 = 0.72;
+const MARKER_RAISE: f32 = 0.35;
 
 /// A reference's label, as the document writes it.
 struct Reference(String);
@@ -114,7 +115,13 @@ impl MarkdownPlugin for ReferencePlugin {
         Some(MarkdownNode::new("footnote-reference", Reference(label)).text(text))
     }
 
-    fn render(&self, node: &MarkdownNode, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
         let label = node.data::<Reference>().map_or("", |r| r.0.as_str());
         let key = label.to_lowercase();
         let start = node.source_range().map_or(0, |r| r.start);
@@ -124,18 +131,33 @@ impl MarkdownPlugin for ReferencePlugin {
             .read_with(cx, |ws, _| ws.preview.citation_index(&key, start))
             .unwrap_or(0);
         let workspace = self.0.clone();
-        div()
+        let theme = cx.theme();
+        let size = context.font_size() * MARKER_SCALE;
+        let raise = context.font_size() * MARKER_RAISE;
+        let chip = div()
+            .px(px(3.))
+            .rounded_sm()
+            .bg(theme.muted)
+            .text_size(size)
+            .line_height(size)
+            .text_color(theme.link)
+            .child(SharedString::from(label.to_string()));
+        // Raised like a superscript: the space under the chip stands on
+        // the line, and the chip's own baseline is that much above it.
+        let marker = div()
             .id(ElementId::Name(
                 format!("footnote-reference-{key}-{nth}").into(),
             ))
             .test_support()
             .cursor_pointer()
-            .text_xs()
-            .text_color(cx.theme().link)
-            .child(SharedString::from(node.as_text().to_string()))
+            .pb(raise)
+            .hover(|style| style.opacity(0.7))
+            .child(chip)
             .on_click(move |_, _, cx| {
                 let _ = workspace.update(cx, |ws, cx| ws.go_to_footnote(&key, cx));
-            })
+            });
+        let baseline = size * 0.8 + raise;
+        Some(InlineElement::new(marker).with_baseline(baseline))
     }
 }
 
@@ -181,36 +203,56 @@ impl MarkdownPlugin for FootnotePlugin {
             .0
             .read_with(cx, |ws, _| ws.preview.citation_count(&key))
             .unwrap_or(0);
+        // The workspace's view of the text can be scrolled to; one made
+        // here is only for the moment before the workspace has caught up.
+        let body = self
+            .0
+            .read_with(cx, |ws, _| ws.footnote_view(&key))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| {
+                TextView::markdown(
+                    ElementId::Name(format!("footnote-body-{key}").into()),
+                    footnote.body.clone(),
+                )
+                .selectable(true)
+            });
         let back = (0..cited).map(|nth| {
             let (workspace, key) = (self.0.clone(), key.clone());
             Button::new(ElementId::Name(format!("footnote-back-{key}-{nth}").into()))
                 .ghost()
                 .xsmall()
-                .label("↩")
+                // Told apart when the footnote is cited more than once.
+                .label(if cited > 1 {
+                    format!("↩ {}", nth + 1)
+                } else {
+                    "↩".to_string()
+                })
                 .on_click(move |_, _, cx| {
                     let _ = workspace.update(cx, |ws, cx| ws.go_to_citation(&key, nth, cx));
                 })
         });
+        // A rule sets the footnotes off from the text above them.
+        let first = self
+            .0
+            .read_with(cx, |ws, _| ws.preview.is_first_footnote(&key))
+            .unwrap_or(false);
+        let border = cx.theme().border;
         h_flex()
             .w_full()
             .items_start()
             .gap_2()
             .text_sm()
+            .when(first, |row| {
+                row.mt_4().pt_4().border_t_1().border_color(border)
+            })
             .child(
                 div()
                     .flex_none()
                     .text_color(cx.theme().muted_foreground)
                     .child(SharedString::from(format!("[{}]", footnote.label))),
             )
-            .child(
-                div().flex_1().min_w_0().child(
-                    TextView::markdown(
-                        ElementId::Name(format!("footnote-body-{key}").into()),
-                        footnote.body.clone(),
-                    )
-                    .selectable(true),
-                ),
-            )
+            .child(div().flex_1().min_w_0().child(body))
             .children(back)
             .into_any_element()
     }
@@ -218,7 +260,7 @@ impl MarkdownPlugin for FootnotePlugin {
 
 /// What a footnote says: its source without the `[^label]:`, and without
 /// the indent its later lines need to stay part of it.
-fn footnote_body(source: &str) -> String {
+pub fn footnote_body(source: &str) -> String {
     let after = source.split_once("]:").map_or(source, |(_, rest)| rest);
     after
         .trim_start()
@@ -233,7 +275,7 @@ fn footnote_body(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{citations, definition, footnote_body, marks};
+    use super::{citations, footnote_body, marks};
 
     #[test]
     fn finds_references_and_footnotes() {
@@ -253,9 +295,7 @@ mod tests {
                 ("[^a]", false)
             ]
         );
-        assert_eq!(&text[definition(&found, "b").unwrap()], "[^b]");
         assert_eq!(citations(&found, "a").count(), 2);
-        assert_eq!(definition(&found, "c"), None);
     }
 
     #[test]

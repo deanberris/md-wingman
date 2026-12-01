@@ -9,7 +9,7 @@ use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::component::resizable::{
     ResizablePanelEvent, ResizableState, h_resizable, resizable_panel,
 };
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -139,13 +139,7 @@ impl Workspace {
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             // The editor doesn't announce cursor moves, so watch it for the
             // sidebar's "at the cursor" section.
-            cx.observe(&editor, |this, _, cx| {
-                let claims = this.claims_at_cursor(cx);
-                if claims != this.cursor_claims {
-                    this.cursor_claims = claims;
-                    cx.notify();
-                }
-            }),
+            cx.observe(&editor, |this, _, cx| this.cursor_claims_changed(cx)),
             // Follow the system's light or dark mode, when asked to.
             cx.observe_window_appearance(window, |this, window, cx| {
                 this.apply_appearance(window, cx)
@@ -327,6 +321,16 @@ impl Workspace {
     fn document_changed(&mut self, cx: &mut Context<Self>) {
         if self.mode == ViewMode::Preview {
             self.sync_preview(cx);
+        }
+    }
+
+    /// Re-renders the sidebar when the fact-checks under the cursor (or
+    /// the preview's selection) are different ones.
+    pub(crate) fn cursor_claims_changed(&mut self, cx: &mut Context<Self>) {
+        let claims = self.claims_at_cursor(cx);
+        if claims != self.cursor_claims {
+            self.cursor_claims = claims;
+            cx.notify();
         }
     }
 
@@ -667,6 +671,18 @@ impl Workspace {
             .child(
                 h_flex()
                     .gap_1()
+                    .when(self.mode == ViewMode::Preview, |row| {
+                        row.child(
+                            Button::new("toggle-outline")
+                                .label("Outline")
+                                .small()
+                                .ghost()
+                                .selected(self.settings.preview_outline)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.on_toggle_outline(&crate::ToggleOutline, window, cx)
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("mode-raw")
                             .label("Raw")
@@ -808,6 +824,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_toggle_preview))
             .on_action(cx.listener(Self::on_toggle_ruler))
+            .on_action(cx.listener(Self::on_toggle_outline))
             .on_action(cx.listener(Self::on_reflow))
             .on_action(cx.listener(Self::on_bold))
             .on_action(cx.listener(Self::on_italic))

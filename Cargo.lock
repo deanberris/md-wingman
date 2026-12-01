@@ -4223,6 +4223,7 @@ dependencies = [
  "gpui-kit",
  "keyring",
  "log",
+ "markdown",
  "objc2 0.6.5",
  "semver",
  "serde",

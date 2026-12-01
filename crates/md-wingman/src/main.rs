@@ -14,6 +14,7 @@ mod format;
 mod guide;
 mod jev;
 mod logging;
+mod outline;
 mod prefilter;
 mod preview;
 mod provider;
@@ -47,6 +48,7 @@ actions!(
         Save,
         SaveAs,
         TogglePreview,
+        ToggleOutline,
         ToggleRuler,
         Reflow,
         Bold,
@@ -108,6 +110,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new(key!("s"), Save, None),
         KeyBinding::new(key!("shift-s"), SaveAs, None),
         KeyBinding::new(key!("p"), TogglePreview, None),
+        KeyBinding::new(key!("shift-o"), ToggleOutline, None),
         KeyBinding::new(key!("e"), CopyEdit, None),
         KeyBinding::new(key!("shift-c"), FactCheck, None),
         KeyBinding::new(key!("shift-r"), FindReferences, None),
@@ -174,6 +177,7 @@ fn main() {
                 Menu::new("Format").items(format::menu_items()),
                 Menu::new("View").items([
                     MenuItem::action("Toggle Preview", TogglePreview),
+                    MenuItem::action("Toggle Outline", ToggleOutline),
                     MenuItem::action("Toggle Ruler", ToggleRuler),
                     MenuItem::separator(),
                     MenuItem::action("Toggle Dark Mode", ToggleDarkMode),
