@@ -127,6 +127,15 @@ impl Preview {
         footnotes::citations(&self.footnotes, label).count()
     }
 
+    /// Whether the footnote labelled `label` is the first in the document.
+    pub(crate) fn is_first_footnote(&self, label: &str) -> bool {
+        let mut footnotes = self.outline.iter().filter_map(|entry| match &entry.kind {
+            Kind::Footnote(label) => Some(label.as_str()),
+            _ => None,
+        });
+        footnotes.next() == Some(label)
+    }
+
     /// Which of the citations of `label` starts at `start` in the body.
     pub(crate) fn citation_index(&self, label: &str, start: usize) -> usize {
         footnotes::citations(&self.footnotes, label)
@@ -243,18 +252,26 @@ impl Workspace {
         };
         self.preview.pending_reveal = None;
         self.preview.align.set(Align::Top);
+        let color = cx.theme().selection;
         view.update(cx, |state, cx| {
-            // Its first line, once the view has parsed it.
-            let end = state
-                .rendered_text()
-                .as_str()
-                .chars()
-                .next()
-                .map_or(0, char::len_utf8);
+            // Its first line, once the view has parsed it, and all of it
+            // lit for a moment.
+            let rendered = state.rendered_text();
+            let text = rendered.as_str();
+            let end = text.chars().next().map_or(0, char::len_utf8);
             if let Err(e) = state.reveal_range(0..end, cx) {
                 log::warn!("couldn't scroll the preview to a footnote: {e:?}");
             }
+            let all = 0..text.trim_end().len();
+            if !all.is_empty() {
+                let _ = state.set_range_highlights([RangeHighlight::new(all, color)], cx);
+            }
         });
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(FLASH).await;
+            view.update(cx, |state, cx| state.clear_range_highlights(cx));
+        })
+        .detach();
     }
 
     /// Scrolls the preview to the `nth` place that cites the footnote
@@ -452,7 +469,8 @@ impl Workspace {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(14.))
+                            .w(px(16.))
+                            .whitespace_nowrap()
                             .font_family(theme.mono_font_family.clone())
                             .text_color(theme.muted_foreground)
                             .child(entry.kind.glyph()),

@@ -32,7 +32,7 @@ impl Kind {
             Kind::List => "•",
             Kind::Quote => "“",
             Kind::Code => "{}",
-            Kind::Table => "▦",
+            Kind::Table => "▤",
             Kind::Footnote(_) => "†",
         }
     }

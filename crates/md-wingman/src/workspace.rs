@@ -9,7 +9,7 @@ use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::component::resizable::{
     ResizablePanelEvent, ResizableState, h_resizable, resizable_panel,
 };
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -677,6 +677,7 @@ impl Workspace {
                                 .label("Outline")
                                 .small()
                                 .ghost()
+                                .selected(self.settings.preview_outline)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.on_toggle_outline(&crate::ToggleOutline, window, cx)
                                 })),
