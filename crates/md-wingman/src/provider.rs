@@ -19,9 +19,6 @@ use serde::{Deserialize, Serialize};
 use crate::ModelProvider;
 use crate::workspace::Workspace;
 
-const KEYCHAIN_SERVICE: &str = "md-wingman";
-const KEYCHAIN_ACCOUNT: &str = "model-provider-token";
-
 /// Another Anthropic-compatible endpoint, from the settings file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -124,37 +121,22 @@ pub trait TokenStore: Send + Sync {
 /// The token in the macOS Keychain.
 pub struct KeychainTokens;
 
-fn keychain() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|e| e.to_string())
-}
-
 impl TokenStore for KeychainTokens {
     fn load(&self) -> Result<Option<String>, String> {
-        match keychain()?.get_password() {
-            Ok(token) => Ok(Some(token)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => {
-                log::error!(target: "provider", "couldn't read the provider token from the Keychain: {e}");
-                Err(e.to_string())
-            }
-        }
+        crate::keychain::load(crate::keychain::PROVIDER_TOKEN).inspect_err(|e| {
+            log::error!(target: "provider", "couldn't read the provider token from the Keychain: {e}");
+        })
     }
 
     fn store(&self, token: &str) -> Result<(), String> {
-        keychain()?
-            .set_password(token)
-            .map_err(|e| e.to_string())
+        crate::keychain::store(crate::keychain::PROVIDER_TOKEN, token)
             .inspect(|()| log::info!(target: "provider", "saved a provider token in the Keychain"))
     }
 
     fn clear(&self) -> Result<(), String> {
-        match keychain()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {
-                log::info!(target: "provider", "removed the provider token from the Keychain");
-                Ok(())
-            }
-            Err(e) => Err(e.to_string()),
-        }
+        crate::keychain::clear(crate::keychain::PROVIDER_TOKEN).inspect(|()| {
+            log::info!(target: "provider", "removed the provider token from the Keychain");
+        })
     }
 }
 

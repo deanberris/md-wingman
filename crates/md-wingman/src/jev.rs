@@ -7,16 +7,15 @@
 //! ready for a full look-over; above the threshold, the sidebar suggests a
 //! review of the whole document. It never starts one by itself.
 //!
-//! The TypeSafe API key lives in the macOS Keychain, never in the settings
-//! file. `WINGMAN_JEV_KEY` overrides it, for development.
+//! The TypeSafe API key lives in md-wingman's own keychain (see
+//! `keychain.rs`), never in the settings file. `WINGMAN_JEV_KEY` overrides
+//! it, for development.
 
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
-const KEYCHAIN_SERVICE: &str = "md-wingman";
-const KEYCHAIN_ACCOUNT: &str = "typesafe-api-key";
 
 /// How much a paragraph needs each kind of help, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -413,32 +412,21 @@ fn fake_readiness(document: &str) -> f32 {
     }
 }
 
-fn keychain() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|e| e.to_string())
-}
-
 /// The stored key, if there is one.
 pub fn load_key() -> Result<Option<String>, String> {
     if let Some(key) = std::env::var_os("WINGMAN_JEV_KEY") {
         log::info!(target: "jev", "using the TypeSafe key from WINGMAN_JEV_KEY");
         return Ok(Some(key.to_string_lossy().into_owned()));
     }
-    match keychain()?.get_password() {
-        Ok(key) => Ok(Some(key)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    crate::keychain::load(crate::keychain::TYPESAFE_KEY)
 }
 
 pub fn store_key(key: &str) -> Result<(), String> {
-    keychain()?.set_password(key).map_err(|e| e.to_string())
+    crate::keychain::store(crate::keychain::TYPESAFE_KEY, key)
 }
 
 pub fn clear_key() -> Result<(), String> {
-    match keychain()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    crate::keychain::clear(crate::keychain::TYPESAFE_KEY)
 }
 
 #[cfg(test)]
