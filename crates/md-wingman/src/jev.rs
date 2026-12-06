@@ -59,7 +59,7 @@ pub trait Grader: Send + Sync {
     fn grade_readiness(&self, key: &str, model: &str, document: &str) -> Result<f32, JevError>;
 }
 
-/// TypeSafe's Jev, with the key in the macOS Keychain.
+/// TypeSafe's Jev, with the key in md-wingman's own keychain.
 pub struct Jev;
 
 impl Grader for Jev {

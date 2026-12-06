@@ -4,7 +4,7 @@
 //! `ANTHROPIC_BASE_URL`; the service does that in its "provider" mode.
 //!
 //! The settings (name, URL, models) live in the settings file. The provider's
-//! token, if it needs one, lives in the macOS Keychain, never in the settings
+//! token, if it needs one, lives in md-wingman's own keychain, never in the settings
 //! file. The panel for all of it opens in the Assistant pane from Assistant ▸
 //! Model Provider…, and from the setup wizard. It never opens by itself.
 
@@ -118,7 +118,7 @@ pub trait TokenStore: Send + Sync {
     fn clear(&self) -> Result<(), String>;
 }
 
-/// The token in the macOS Keychain.
+/// The token in md-wingman's own keychain (`keychain.rs`).
 pub struct KeychainTokens;
 
 impl TokenStore for KeychainTokens {
@@ -262,7 +262,10 @@ impl Workspace {
             None
         } else {
             if let Err(e) = self.tokens.store(&token) {
-                self.set_notice(format!("Couldn't save the token in the Keychain: {e}"), cx);
+                self.set_notice(
+                    format!("Couldn't save the token in md-wingman's keychain: {e}"),
+                    cx,
+                );
                 return;
             }
             Some(token)
@@ -302,7 +305,10 @@ impl Workspace {
 
     fn clear_provider_token(&mut self, cx: &mut Context<Self>) {
         match self.tokens.clear() {
-            Ok(()) => self.set_notice("Removed the provider's token from your Keychain", cx),
+            Ok(()) => self.set_notice(
+                "Removed the provider's token from md-wingman's keychain",
+                cx,
+            ),
             Err(e) => self.set_notice(format!("Couldn't remove the token: {e}"), cx),
         }
     }
@@ -374,7 +380,7 @@ impl Workspace {
                 .child(label("API key or token"))
                 .child(Input::new(&panel.token).mask_toggle())
                 .child(note(
-                    "Kept in your macOS Keychain, not in the settings file. Local servers \
+                    "Kept in md-wingman's own keychain, not in the settings file. Local servers \
                      don't need one."
                         .into(),
                 ))

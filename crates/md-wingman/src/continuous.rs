@@ -61,7 +61,7 @@ pub struct Continuous {
     /// The paragraph Jev is grading.
     grading: Option<u64>,
     _grading_task: Option<Task<()>>,
-    /// The TypeSafe key, once read from the Keychain.
+    /// The TypeSafe key, once read from the app's keychain.
     jev_key: Option<Option<String>>,
     /// Set when Jev can't be used until the key changes.
     jev_blocked: bool,

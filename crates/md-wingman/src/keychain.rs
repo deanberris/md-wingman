@@ -306,6 +306,7 @@ mod native {
             search_list: CFArrayRef,
         ) -> OSStatus;
         fn SecKeychainLock(keychain: SecKeychainRef) -> OSStatus;
+        fn SecKeychainDelete(keychain: SecKeychainRef) -> OSStatus;
         fn SecKeychainGetPath(
             keychain: SecKeychainRef,
             path_length: *mut u32,
@@ -400,10 +401,23 @@ mod native {
             Opened::Missing => {}
             Opened::Unusable => {
                 log::warn!(target: "keychain", "the keychain can't be unlocked: starting a new one");
-                std::fs::remove_file(vault.keychain_path()).map_err(|e| e.to_string())?;
+                discard(&vault.keychain_path())?;
             }
         }
         create(vault)
+    }
+
+    /// Deletes the keychain file through Keychain Services, which also
+    /// forgets it: a file removed behind its back still "exists" for the
+    /// rest of the process, and can't be created again.
+    fn discard(path: &Path) -> Result<(), String> {
+        let keychain = SecKeychain::open(path).map_err(describe)?;
+        // SAFETY: the keychain is live.
+        check(unsafe { SecKeychainDelete(keychain.as_concrete_TypeRef()) })?;
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     pub fn read(vault: &Vault, account: &str) -> Result<Option<String>, String> {

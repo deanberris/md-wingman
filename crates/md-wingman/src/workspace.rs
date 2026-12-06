@@ -274,7 +274,7 @@ impl Workspace {
                         Some(token) => Some(token),
                         None => tokens.load().map_err(|e| {
                             format!(
-                                "Couldn't read the model provider's token from the Keychain: {e}"
+                                "Couldn't read the model provider's token from md-wingman's keychain: {e}"
                             )
                         })?,
                     };

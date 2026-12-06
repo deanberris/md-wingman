@@ -12,10 +12,9 @@
 #                              one, else "-" (ad-hoc)
 #
 # The app you build here never leaves your Mac, so macOS doesn't quarantine it
-# and Gatekeeper lets it open without a Developer ID signature. Signing with
-# your own Apple Development certificate (free with an Apple ID in Xcode) also
-# keeps "Always Allow" for the TypeSafe key in the Keychain across rebuilds;
-# an ad-hoc signature changes with every build, so macOS asks again.
+# and Gatekeeper lets it open without a Developer ID signature, whether it is
+# signed with your own Apple Development certificate (free with an Apple ID
+# in Xcode) or ad-hoc.
 #
 # The building, packaging and signing are in scripts/package.sh.
 set -euo pipefail

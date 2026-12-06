@@ -3,7 +3,7 @@
 //!
 //! 1. Claude Code, installed and signed in (`claude auth status`), or
 //!    another model provider for it to use (see provider.rs).
-//! 2. Optionally, a TypeSafe API key for the Jev pre-filter, in the Keychain.
+//! 2. Optionally, a TypeSafe API key for the Jev pre-filter, in the app's keychain.
 //!
 //! It opens in the Assistant pane at first launch and from Assistant ▸
 //! Setup…. It never takes focus from the editor and never opens by itself
@@ -588,8 +588,8 @@ impl Workspace {
                 .child(note(
                     "Optional. While checking as you write, Jev (TypeSafe's grading model) \
                      grades each paragraph first, so Claude only looks at the ones that need it. \
-                     It needs a TypeSafe API key from console.typesafe.ai/keys, kept in your \
-                     macOS Keychain."
+                     It needs a TypeSafe API key from console.typesafe.ai/keys, kept in \
+                     md-wingman's own keychain."
                         .into(),
                 ))
                 .child(

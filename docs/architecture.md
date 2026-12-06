@@ -88,7 +88,7 @@ it as `AuthMode` to `Service::spawn`:
 |---|---|---|---|
 | `subscription` (default) | run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` | your Claude plan's usage limits | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY` |
 | `api_key` | set `ANTHROPIC_API_KEY` | the Claude API | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `provider` | the provider's token, if any (Assistant ▸ Model Provider…, kept in the Keychain) | the provider | all of the above, and `CLAUDE_CODE_USE_BEDROCK`/`_VERTEX`/`_FOUNDRY` |
+| `provider` | the provider's token, if any (Assistant ▸ Model Provider…, kept in the app's own keychain) | the provider | all of the above, and `CLAUDE_CODE_USE_BEDROCK`/`_VERTEX`/`_FOUNDRY` |
 
 In subscription mode, a stray API key in the environment can't quietly switch billing to the API. In `api_key` mode, the
 service refuses to start without a key. The `hello` reply reports the mode, so the app can show which one is in use.
@@ -99,7 +99,7 @@ In `provider` mode (`service/src/auth.ts`), Claude Code talks to another endpoin
 such as OpenRouter, Ollama or LM Studio. The app passes the provider from its settings
 (`crates/md-wingman/src/provider.rs`) to the service as `WINGMAN_PROVIDER_URL`, `WINGMAN_PROVIDER_NAME`,
 `WINGMAN_MODEL`, `WINGMAN_FAST_MODEL`, `WINGMAN_WEB_SEARCH` and, if there is one, `WINGMAN_PROVIDER_TOKEN`, read from
-the Keychain at launch or when the provider changes. The service turns them into Claude Code's own variables:
+the app's own keychain at launch or when the provider changes. The service turns them into Claude Code's own variables:
 
 | Claude Code variable | value |
 |---|---|
