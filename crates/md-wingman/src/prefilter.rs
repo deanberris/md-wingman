@@ -1,5 +1,5 @@
 //! Turning the Jev pre-filter on and off, and the panel for the TypeSafe API
-//! key, which goes straight into the macOS Keychain.
+//! key, which goes straight into md-wingman's own keychain.
 
 use gpui_kit::component::Theme;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -95,7 +95,7 @@ impl Workspace {
         self.save_settings(cx);
         self.set_notice(
             format!(
-                "Turned the Jev pre-filter off: couldn't read the TypeSafe key from the Keychain ({error})"
+                "Turned the Jev pre-filter off: couldn't read the TypeSafe key from md-wingman's keychain ({error})"
             ),
             cx,
         );
@@ -134,11 +134,14 @@ impl Workspace {
             Ok(()) => {
                 self.continuous.key_changed(Some(key));
                 self.key_input = None;
-                self.set_notice("Saved the TypeSafe API key in your Keychain", cx);
+                self.set_notice("Saved the TypeSafe API key in md-wingman's keychain", cx);
                 self.editor()
                     .update(cx, |state, cx| state.focus(window, cx));
             }
-            Err(e) => self.set_notice(format!("Couldn't save the key in the Keychain: {e}"), cx),
+            Err(e) => self.set_notice(
+                format!("Couldn't save the key in md-wingman's keychain: {e}"),
+                cx,
+            ),
         }
     }
 
@@ -147,7 +150,10 @@ impl Workspace {
             Ok(()) => {
                 self.continuous.key_changed(None);
                 self.key_input = None;
-                self.set_notice("Removed the TypeSafe API key from your Keychain", cx);
+                self.set_notice(
+                    "Removed the TypeSafe API key from md-wingman's keychain",
+                    cx,
+                );
             }
             Err(e) => self.set_notice(format!("Couldn't remove the key: {e}"), cx),
         }
@@ -175,7 +181,7 @@ impl Workspace {
                 )
                 .child(div().text_xs().text_color(theme.muted_foreground).child(
                     "Jev grades each paragraph before continuous mode spends a Claude request \
-                     on it. The key is kept in your macOS Keychain, not in the settings file.",
+                     on it. The key is kept in md-wingman's own keychain, not in the settings file.",
                 ))
                 .child(Input::new(input).mask_toggle())
                 .child(

@@ -9,11 +9,9 @@
 #   WINGMAN_CODESIGN_IDENTITY  the identity to sign the build with; defaults to
 #                          your "Apple Development" certificate when there is one
 #
-# Signing every build with the same certificate keeps macOS's "Always Allow"
-# for the TypeSafe key in the Keychain. Unsigned and ad-hoc signed builds get
-# a new identity each time they're rebuilt, so macOS asks again. Signing in to
-# Xcode with your Apple ID (Settings > Accounts) creates an Apple Development
-# certificate; a free account is enough.
+# Signing in to Xcode with your Apple ID (Settings > Accounts) creates an
+# Apple Development certificate; a free account is enough. Without one the
+# build runs as the linker left it, which works the same.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,7 +27,5 @@ if [[ -z "$identity" && "$(uname)" == Darwin ]]; then
 fi
 if [[ -n "$identity" ]]; then
     codesign --force --sign "$identity" --identifier io.github.deanberris.md-wingman "$bin"
-elif [[ "$(uname)" == Darwin ]]; then
-    echo "dev.sh: no Apple Development certificate, so macOS may ask for Keychain access after each rebuild" >&2
 fi
 exec "$bin" "$@"

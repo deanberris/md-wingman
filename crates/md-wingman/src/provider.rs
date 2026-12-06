@@ -4,7 +4,7 @@
 //! `ANTHROPIC_BASE_URL`; the service does that in its "provider" mode.
 //!
 //! The settings (name, URL, models) live in the settings file. The provider's
-//! token, if it needs one, lives in the macOS Keychain, never in the settings
+//! token, if it needs one, lives in md-wingman's own keychain, never in the settings
 //! file. The panel for all of it opens in the Assistant pane from Assistant ▸
 //! Model Provider…, and from the setup wizard. It never opens by itself.
 
@@ -18,9 +18,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::ModelProvider;
 use crate::workspace::Workspace;
-
-const KEYCHAIN_SERVICE: &str = "md-wingman";
-const KEYCHAIN_ACCOUNT: &str = "model-provider-token";
 
 /// Another Anthropic-compatible endpoint, from the settings file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -121,40 +118,25 @@ pub trait TokenStore: Send + Sync {
     fn clear(&self) -> Result<(), String>;
 }
 
-/// The token in the macOS Keychain.
+/// The token in md-wingman's own keychain (`keychain.rs`).
 pub struct KeychainTokens;
-
-fn keychain() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|e| e.to_string())
-}
 
 impl TokenStore for KeychainTokens {
     fn load(&self) -> Result<Option<String>, String> {
-        match keychain()?.get_password() {
-            Ok(token) => Ok(Some(token)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => {
-                log::error!(target: "provider", "couldn't read the provider token from the Keychain: {e}");
-                Err(e.to_string())
-            }
-        }
+        crate::keychain::load(crate::keychain::PROVIDER_TOKEN).inspect_err(|e| {
+            log::error!(target: "provider", "couldn't read the provider token from the Keychain: {e}");
+        })
     }
 
     fn store(&self, token: &str) -> Result<(), String> {
-        keychain()?
-            .set_password(token)
-            .map_err(|e| e.to_string())
+        crate::keychain::store(crate::keychain::PROVIDER_TOKEN, token)
             .inspect(|()| log::info!(target: "provider", "saved a provider token in the Keychain"))
     }
 
     fn clear(&self) -> Result<(), String> {
-        match keychain()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {
-                log::info!(target: "provider", "removed the provider token from the Keychain");
-                Ok(())
-            }
-            Err(e) => Err(e.to_string()),
-        }
+        crate::keychain::clear(crate::keychain::PROVIDER_TOKEN).inspect(|()| {
+            log::info!(target: "provider", "removed the provider token from the Keychain");
+        })
     }
 }
 
@@ -280,7 +262,10 @@ impl Workspace {
             None
         } else {
             if let Err(e) = self.tokens.store(&token) {
-                self.set_notice(format!("Couldn't save the token in the Keychain: {e}"), cx);
+                self.set_notice(
+                    format!("Couldn't save the token in md-wingman's keychain: {e}"),
+                    cx,
+                );
                 return;
             }
             Some(token)
@@ -320,7 +305,10 @@ impl Workspace {
 
     fn clear_provider_token(&mut self, cx: &mut Context<Self>) {
         match self.tokens.clear() {
-            Ok(()) => self.set_notice("Removed the provider's token from your Keychain", cx),
+            Ok(()) => self.set_notice(
+                "Removed the provider's token from md-wingman's keychain",
+                cx,
+            ),
             Err(e) => self.set_notice(format!("Couldn't remove the token: {e}"), cx),
         }
     }
@@ -392,7 +380,7 @@ impl Workspace {
                 .child(label("API key or token"))
                 .child(Input::new(&panel.token).mask_toggle())
                 .child(note(
-                    "Kept in your macOS Keychain, not in the settings file. Local servers \
+                    "Kept in md-wingman's own keychain, not in the settings file. Local servers \
                      don't need one."
                         .into(),
                 ))

@@ -21,8 +21,8 @@ From the repository root:
 
 - Prerequisites and signing are in AGENTS.md ("Building and installing"). Follow its rules: ask before installing tools,
   never handle the person's credentials, never strip quarantine or touch Gatekeeper.
-- `dev.sh` signs with the person's "Apple Development" certificate when there is one, so the Keychain's "Always Allow"
-  for the TypeSafe key survives rebuilds. Ad-hoc builds make macOS ask again after each rebuild.
+- `dev.sh` signs with the person's "Apple Development" certificate when there is one. Secrets are in the app's own
+  keychain (`crates/md-wingman/src/keychain.rs`), which never prompts, so the signature doesn't matter for them.
 - Logs: `~/Library/Logs/md-wingman/md-wingman.log`; crash reports in `~/Library/Logs/md-wingman/crashes/`. Read these
   first when something goes wrong on the Mac.
 - If every task fails with "Claude didn't return a structured reply", check `claude auth status`: Claude Code is
