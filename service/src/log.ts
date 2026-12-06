@@ -20,6 +20,7 @@ const SECRET_VARS = [
   "ANTHROPIC_FOUNDRY_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "WINGMAN_JEV_KEY",
+  "WINGMAN_PROVIDER_TOKEN",
 ];
 
 export function parseLevel(value: string | undefined): Level {

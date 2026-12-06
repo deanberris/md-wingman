@@ -84,8 +84,35 @@ skipped. Setup never takes the focus from the editor, so you can start writing s
 launch until Claude Code is signed in, and you can reopen it any time from Assistant ▸ Setup….
 
 The first build takes a few minutes. md-wingman uses your Claude subscription by default and ignores any
-`ANTHROPIC_API_KEY` in your environment. To use an API key instead, run `WINGMAN_AUTH=api_key scripts/dev.sh`. The
-status bar shows which one is in use.
+`ANTHROPIC_API_KEY` in your environment. To use [an API key](#api-keys-anthropic-openai-gemini) instead, set one in
+Assistant ▸ Model Provider…. The status bar shows which one is in use.
+
+### API keys: Anthropic, OpenAI, Gemini
+
+Instead of your Claude plan, md-wingman can run on an API key of your own. Open **Assistant ▸ Model Provider…** (or
+**Use another model provider…** in setup), pick **Anthropic**, **OpenAI** or **Gemini**, paste the key, and press
+**Save and use**:
+
+| | key from | model, for example | web search |
+|---|---|---|---|
+| Anthropic | [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) | optional; empty uses Claude Code's default | Anthropic's, as with the plan |
+| OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `gpt-6.2-astra` | OpenAI's own |
+| Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-4-hydrogen` (Gemini 3 or later) | Google Search |
+
+- With an **Anthropic** key, Claude Code still runs the tasks, billed to your API account. It has to be installed, but
+  not signed in.
+- With an **OpenAI** or **Gemini** key, md-wingman calls the provider's API itself. Claude Code isn't started, and
+  doesn't have to be installed, so nothing about your Claude sign-in can reach them. The passage, and the context
+  around it, go to the provider you chose; md-wingman asks the provider not to store the request.
+- Each key has its own entry in [md-wingman's own keychain](#where-your-keys-are-kept), so switching providers doesn't
+  lose one. **Remove key** deletes the one for the provider shown.
+- Fact-checks and references search the web with the provider's own search, which the provider bills for. Turn **Web
+  search** off to have them work from what the model knows.
+- Replies from OpenAI and Gemini arrive in one piece when the task is done, not word by word.
+
+In the environment, which wins over the settings: `WINGMAN_AUTH=api_key ANTHROPIC_API_KEY=… scripts/dev.sh`, or
+`WINGMAN_AUTH=provider WINGMAN_PROVIDER_API=openai WINGMAN_PROVIDER_TOKEN=… WINGMAN_MODEL=gpt-6.2-astra scripts/dev.sh`
+(`gemini` likewise).
 
 ### Other models: OpenRouter, Ollama, LM Studio
 
@@ -255,7 +282,7 @@ it waits and tries again.
 
 ### Where your keys are kept
 
-The TypeSafe key and a model provider's token live in a keychain of md-wingman's own, not in your login keychain:
+The TypeSafe key and the model providers' keys and tokens live in a keychain of md-wingman's own, not in your login keychain:
 `~/Library/Application Support/md-wingman/keychain/md-wingman.keychain-db`. It is an ordinary macOS keychain file,
 encrypted with a random password that md-wingman makes up and keeps beside it in `keychain-password`, a file only your
 account can read. md-wingman unlocks the keychain itself whenever it reads or saves a key and locks it again straight

@@ -142,6 +142,21 @@ Task: find references for the passage. Search the web for reliable sources that 
   },
 };
 
+/** Added to a task's instructions when the endpoint can't search the web. */
+export const NO_WEB_SEARCH =
+  "Web search isn't available. Work from what you know, and fetch a page only when you know its address. Say so when a verdict or source rests on your own knowledge rather than a page you read.";
+
+/** The tools a task may use, given what the endpoint supports. */
+export function taskTools(spec: Pick<TaskSpec, "tools">, webSearch: boolean): string[] {
+  return webSearch ? spec.tools : spec.tools.filter((t) => t !== "WebSearch");
+}
+
+/** A task's instructions, given what the endpoint supports. */
+export function taskPrompt(spec: Pick<TaskSpec, "tools" | "systemPrompt">, webSearch: boolean): string {
+  if (webSearch || !spec.tools.includes("WebSearch")) return spec.systemPrompt;
+  return `${spec.systemPrompt}\n\n${NO_WEB_SEARCH}`;
+}
+
 interface CopyEditReply {
   summary: string;
   edits: Array<{ original: string; replacement: string; reason: string }>;

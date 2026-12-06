@@ -6,17 +6,36 @@
 // as "LEVEL message" lines, which the app writes to its log file (see log.ts).
 // Set WINGMAN_FAKE=1 to answer with canned replies instead of calling Claude.
 // WINGMAN_AUTH picks the sign-in mode: subscription (default), api_key, or
-// provider for another Anthropic-compatible endpoint (see auth.ts).
+// provider for another model: an Anthropic-compatible endpoint, or OpenAI or
+// Gemini called directly (see auth.ts and providers/).
 
 import { type AuthMode, authModeFromEnv, type Provider, providerFromEnv } from "./auth";
 import { resolveClaudePath } from "./claudePath";
 import { log } from "./log";
+import type { ModelApi } from "./providers/api";
+import { gemini } from "./providers/gemini";
+import { openai } from "./providers/openai";
+import { makeNativeRunner } from "./providers/runner";
 import { fakeRunner, makeAgentRunner, type Runner } from "./runner";
 import { SERVICE_VERSION, startServer } from "./server";
 
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+/** The API to call directly, when the provider isn't one for Claude Code. */
+function directApi(provider: Provider | undefined): ModelApi | undefined {
+  if (!provider || provider.api === "anthropic") return undefined;
+  const access = { apiKey: provider.token ?? "", baseUrl: provider.baseUrl };
+  return provider.api === "openai" ? openai(access) : gemini(access);
+}
+
+/** The Agent SDK runner, or the direct one for OpenAI and Gemini. */
+function makeRunner(auth: AuthMode, provider: Provider | undefined): Runner {
+  const api = directApi(provider);
+  if (!api || !provider) return makeAgentRunner(auth, undefined, log, provider);
+  return makeNativeRunner(api, { model: provider.model, webSearch: provider.webSearch }, log);
 }
 
 const socketPath = argValue("--socket");
@@ -38,7 +57,7 @@ let runner: Runner;
 try {
   auth = authModeFromEnv();
   if (auth === "provider") provider = providerFromEnv();
-  runner = fake ? fakeRunner : makeAgentRunner(auth, undefined, log, provider);
+  runner = fake ? fakeRunner : makeRunner(auth, provider);
 } catch (err) {
   log.error(err instanceof Error ? err.message : String(err));
   process.exit(2);
@@ -46,10 +65,10 @@ try {
 log.info(`sign-in mode: ${auth}`);
 if (provider) {
   log.info(
-    `model provider: ${provider.name} at ${provider.baseUrl}, model ${provider.model}, fast model ${provider.fastModel ?? provider.model}, ${provider.token ? "with" : "without"} a token, web search ${provider.webSearch ? "on" : "off"}`,
+    `model provider: ${provider.name} (${provider.api === "anthropic" ? "through Claude Code" : "called directly"}) at ${provider.baseUrl}, model ${provider.model}, fast model ${provider.fastModel ?? provider.model}, ${provider.token ? "with" : "without"} a token, web search ${provider.webSearch ? "on" : "off"}`,
   );
 }
-if (!fake) {
+if (!fake && !directApi(provider)) {
   try {
     log.info(`Claude Code: ${resolveClaudePath() ?? "the Agent SDK's bundled copy"}`);
   } catch (err) {

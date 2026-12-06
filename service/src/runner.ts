@@ -6,7 +6,9 @@ import { type AuthMode, claudeEnv, type Provider } from "./auth";
 import { resolveClaudePath } from "./claudePath";
 import { log as defaultLog, type Logger } from "./log";
 import type { TaskKind } from "./protocol";
-import { buildPrompt, TASKS, type TaskSpec } from "./tasks";
+import { buildPrompt, TASKS, type TaskSpec, taskPrompt, taskTools } from "./tasks";
+
+export { NO_WEB_SEARCH, taskTools } from "./tasks";
 
 export interface RunInput {
   /** The request's id, for the log. */
@@ -64,21 +66,6 @@ interface AgentSetup {
   /** False when the provider has no server-side web search tool. */
   webSearch: boolean;
   auth: AuthMode;
-}
-
-/** Added to a task's instructions when the endpoint can't search the web. */
-export const NO_WEB_SEARCH =
-  "Web search isn't available. Work from what you know, and fetch a page only when you know its address. Say so when a verdict or source rests on your own knowledge rather than a page you read.";
-
-/** The tools a task may use, given what the endpoint supports. */
-export function taskTools(spec: Pick<TaskSpec, "tools">, webSearch: boolean): string[] {
-  return webSearch ? spec.tools : spec.tools.filter((t) => t !== "WebSearch");
-}
-
-/** A task's instructions, given what the endpoint supports. */
-function taskPrompt(spec: Pick<TaskSpec, "tools" | "systemPrompt">, webSearch: boolean): string {
-  if (webSearch || !spec.tools.includes("WebSearch")) return spec.systemPrompt;
-  return `${spec.systemPrompt}\n\n${NO_WEB_SEARCH}`;
 }
 
 /** The Agent SDK's `query`. Tests pass a scripted one to `makeAgentRunner`. */

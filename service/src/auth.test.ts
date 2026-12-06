@@ -53,6 +53,7 @@ const providerEnv = {
 test("provider mode reads the endpoint and model", () => {
   expect(authModeFromEnv(providerEnv)).toBe("provider");
   expect(providerFromEnv(providerEnv)).toEqual({
+    api: "anthropic",
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api",
     token: "sk-or-test",
@@ -103,4 +104,32 @@ test("a provider without a token still never gets the Claude login", () => {
   expect(out.ANTHROPIC_AUTH_TOKEN).toBe(NO_TOKEN);
   expect(out.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
   expect(out.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe("qwen3:4b");
+});
+
+test("OpenAI and Gemini have their own URLs and need a key", () => {
+  const openai = providerFromEnv({
+    WINGMAN_PROVIDER_API: "openai",
+    WINGMAN_PROVIDER_TOKEN: "sk-x",
+    WINGMAN_MODEL: "m",
+  });
+  expect(openai).toMatchObject({
+    api: "openai",
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    webSearch: true,
+  });
+  const gemini = providerFromEnv({ WINGMAN_PROVIDER_API: "gemini", WINGMAN_PROVIDER_TOKEN: "k", WINGMAN_MODEL: "m" });
+  expect(gemini).toMatchObject({ api: "gemini", name: "Gemini" });
+  expect(gemini.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta");
+  expect(() => providerFromEnv({ WINGMAN_PROVIDER_API: "openai", WINGMAN_MODEL: "m" })).toThrow(/OpenAI API key/);
+  expect(() => providerFromEnv({ WINGMAN_PROVIDER_API: "cohere", WINGMAN_MODEL: "m" })).toThrow(/WINGMAN_PROVIDER_API/);
+});
+
+test("a directly called provider is never handed to Claude Code", () => {
+  const openai = providerFromEnv({
+    WINGMAN_PROVIDER_API: "openai",
+    WINGMAN_PROVIDER_TOKEN: "sk-x",
+    WINGMAN_MODEL: "m",
+  });
+  expect(() => claudeEnv("provider", env, openai)).toThrow(/called directly/);
 });

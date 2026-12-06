@@ -24,6 +24,7 @@ use wingman_client::AuthMode;
 
 use crate::ShowSetup;
 use crate::assistant::auth_mode_from_env;
+use crate::provider::ProviderKind;
 use crate::workspace::Workspace;
 
 /// Claude Code's own installer.
@@ -365,15 +366,33 @@ impl Workspace {
                     .into(),
             ),
             Some(AuthMode::Subscription) => None,
-            None => self.wanted_connection().map(|p| {
-                format!(
+            None => self.wanted_connection().map(|p| match p.kind {
+                ProviderKind::Anthropic => "Using an Anthropic API key, so Claude Code doesn't \
+                     need to be signed in. Change it in Assistant ▸ Model Provider…."
+                    .to_string(),
+                ProviderKind::OpenAi | ProviderKind::Gemini => format!(
+                    "Using {} ({}) directly, so Claude Code isn't needed. Change it in \
+                     Assistant ▸ Model Provider….",
+                    p.display_name(),
+                    p.model
+                ),
+                ProviderKind::Compatible => format!(
                     "Using {} ({}) through Claude Code, so it doesn't need to be signed in to \
                      Claude. Change it in Assistant ▸ Model Provider….",
                     p.display_name(),
                     p.model
-                )
+                ),
             }),
         }
+    }
+
+    /// The assistant calls OpenAI or Gemini itself, so Claude Code doesn't
+    /// even have to be installed.
+    fn without_claude_code(&self) -> bool {
+        auth_mode_from_env().is_none()
+            && self
+                .wanted_connection()
+                .is_some_and(|p| !p.kind.uses_claude_code())
     }
 
     /// Step 1 is done: Claude Code is signed in, or it's installed and uses
@@ -381,7 +400,7 @@ impl Workspace {
     fn claude_step_done(&self, wizard: &SetupWizard) -> bool {
         match &wizard.claude {
             Some(status) if status.ready() => true,
-            Some(ClaudeStatus::NotInstalled) => false,
+            Some(ClaudeStatus::NotInstalled) => self.without_claude_code(),
             _ => self.instead_of_claude().is_some(),
         }
     }
@@ -466,7 +485,8 @@ impl Workspace {
         // Step 1: Claude Code.
         let claude_ready = self.claude_step_done(wizard);
         let mut claude = v_flex().gap_2();
-        let not_installed = matches!(wizard.claude, Some(ClaudeStatus::NotInstalled));
+        let not_installed = matches!(wizard.claude, Some(ClaudeStatus::NotInstalled))
+            && !self.without_claude_code();
         if let (Some(instead), false) = (&instead, not_installed) {
             claude = claude.child(note(instead.clone()));
         } else if let Some(instead) = instead {

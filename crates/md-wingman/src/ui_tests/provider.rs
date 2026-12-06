@@ -4,7 +4,8 @@
 use gpui_kit::TestAppContext;
 
 use super::*;
-use crate::provider::ProviderSettings;
+use crate::assistant::ServiceStatus;
+use crate::provider::{ProviderKind, ProviderSettings};
 
 fn open_panel(h: &Harness, cx: &mut TestAppContext) {
     h.update(cx, |ws, window, cx| ws.open_provider_panel(window, cx));
@@ -30,6 +31,7 @@ fn last_connection(h: &Harness) -> Connection {
 fn openrouter() -> ProviderSettings {
     ProviderSettings {
         enabled: true,
+        kind: ProviderKind::Compatible,
         name: "OpenRouter".into(),
         base_url: "https://openrouter.ai/api".into(),
         model: "moonshotai/kimi-k2".into(),
@@ -64,6 +66,7 @@ fn switching_to_a_local_model_restarts_the_assistant_on_it(cx: &mut TestAppConte
         Connection::Provider {
             settings: ProviderSettings {
                 enabled: true,
+                kind: ProviderKind::Compatible,
                 name: "Ollama".into(),
                 base_url: "http://localhost:11434".into(),
                 model: "qwen3:14b".into(),
@@ -226,4 +229,117 @@ fn another_model_still_needs_claude_code_installed(cx: &mut TestAppContext) {
     assert_eq!(h.probe.ran(), [crate::setup::INSTALL_COMMAND]);
     h.click(cx, "setup-done");
     assert!(!h.read(cx, |ws, _| ws.settings.setup_done));
+}
+
+fn openai() -> ProviderSettings {
+    ProviderSettings {
+        enabled: true,
+        kind: ProviderKind::OpenAi,
+        name: "OpenAI".into(),
+        base_url: String::new(),
+        model: "gpt-6.2-astra".into(),
+        fast_model: String::new(),
+        web_search: true,
+    }
+}
+
+#[gpui_kit::test]
+fn an_openai_key_is_kept_apart_and_used_directly(cx: &mut TestAppContext) {
+    let h = open(
+        cx,
+        Setup {
+            settings: Settings {
+                provider: openrouter(),
+                ..Default::default()
+            },
+            provider_token: Some("sk-or-saved"),
+            ..Default::default()
+        },
+    );
+    open_panel(&h, cx);
+    h.click(cx, "provider-preset-openai");
+    // The other provider's model is gone, and the model field has the focus.
+    h.type_text(cx, "gpt-6.2-astra");
+    set_token(&h, cx, "sk-openai-test");
+    h.click(cx, "provider-save");
+
+    assert_eq!(
+        last_connection(&h),
+        Connection::Provider {
+            settings: openai(),
+            token: Some("sk-openai-test".into()),
+        }
+    );
+    assert_eq!(label(&h, cx), "Assistant ready · OpenAI · gpt-6.2-astra");
+    // Each provider has its own keychain entry, so OpenRouter's is still there.
+    assert_eq!(
+        h.tokens.stored_as(crate::keychain::OPENAI_KEY).as_deref(),
+        Some("sk-openai-test")
+    );
+    assert_eq!(h.tokens.stored().as_deref(), Some("sk-or-saved"));
+    let saved = serde_json::to_string(&h.read(cx, |ws, _| ws.settings.clone())).unwrap();
+    assert!(!saved.contains("sk-openai-test"));
+    assert!(saved.contains(r#""kind":"openai""#), "{saved}");
+}
+
+#[gpui_kit::test]
+fn gemini_without_a_key_says_where_to_add_one(cx: &mut TestAppContext) {
+    let h = open(cx, Setup::default());
+    open_panel(&h, cx);
+    h.click(cx, "provider-preset-gemini");
+    h.type_text(cx, "gemini-4-hydrogen");
+    h.click(cx, "provider-save");
+
+    // Nothing was started without a key.
+    assert_eq!(h.connections.lock().unwrap().len(), 1);
+    let status = h.read(cx, |ws, _| ws.service_status.clone());
+    let ServiceStatus::Failed(message) = status else {
+        panic!("expected the assistant to be unavailable, not {status:?}");
+    };
+    assert!(message.contains("no Gemini API key"), "{message}");
+    assert!(message.contains("Model Provider"), "{message}");
+}
+
+#[gpui_kit::test]
+fn an_anthropic_key_runs_claude_on_the_api(cx: &mut TestAppContext) {
+    let h = open(cx, Setup::default());
+    open_panel(&h, cx);
+    h.click(cx, "provider-preset-anthropic");
+    set_token(&h, cx, "sk-ant-test");
+    // No model is needed: Claude Code's default is used.
+    h.click(cx, "provider-save");
+
+    let Connection::Provider { settings, token } = last_connection(&h) else {
+        panic!("expected a provider connection");
+    };
+    assert_eq!(settings.kind, ProviderKind::Anthropic);
+    assert_eq!(token.as_deref(), Some("sk-ant-test"));
+    assert_eq!(
+        h.tokens
+            .stored_as(crate::keychain::ANTHROPIC_KEY)
+            .as_deref(),
+        Some("sk-ant-test")
+    );
+    assert_eq!(label(&h, cx), "Assistant ready · Anthropic API key");
+}
+
+#[gpui_kit::test]
+fn openai_and_gemini_dont_need_claude_code_installed(cx: &mut TestAppContext) {
+    let h = open(
+        cx,
+        Setup {
+            first_run: true,
+            claude: ClaudeStatus::NotInstalled,
+            settings: Settings {
+                provider: openai(),
+                ..Default::default()
+            },
+            provider_token: Some("sk-openai-saved"),
+            ..Default::default()
+        },
+    );
+    assert!(!h.exists(cx, "setup-run-install"));
+    h.click(cx, "setup-jev-skip");
+    h.click(cx, "setup-done");
+    assert!(h.read(cx, |ws, _| ws.settings.setup_done));
 }

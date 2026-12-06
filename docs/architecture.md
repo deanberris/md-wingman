@@ -123,6 +123,25 @@ products, including agents built on the Claude Agent SDK."* md-wingman doesn't o
 Claude Code themselves. Before a public release, check whether that wording applies to a downloaded app that defaults to
 subscription mode.
 
+### OpenAI and Gemini, called directly
+
+OpenAI and Gemini don't speak Anthropic's Messages API, so Claude Code can't be pointed at them. With
+`WINGMAN_PROVIDER_API=openai` or `gemini`, the service doesn't use the Agent SDK at all: `service/src/providers/` sends
+each task as one HTTPS request in the provider's own format (OpenAI's Responses API, Gemini's Interactions API), with
+the task's JSON schema as the provider's structured output and the provider's own web search for fact-checks and
+references. The tasks, instructions, schemas and clean-up are the same ones Claude gets (`tasks.ts`).
+
+- Nothing in `providers/` imports the Agent SDK or starts a process, and an adapter is given only its own provider's
+  key. `claudeEnv` refuses a directly called provider. So the Claude sign-in can't reach these providers, and Claude
+  Code doesn't need to be installed.
+- An adapter is a `ModelApi`: one `complete(request)` that returns the reply text. Adding a provider is one file. The
+  layer needs only `fetch`, so other clients (the iOS companion) can use the same request shapes.
+- Requests ask the provider not to store them (`store: false`). Replies aren't streamed.
+- Web search is the provider's built-in tool today. A search tool of md-wingman's own, the same for every model, is
+  issue #83.
+
+An Anthropic API key from the panel uses the existing `api_key` mode: the app passes it as `ANTHROPIC_API_KEY`.
+
 ## Finding Claude Code
 
 Run from source (`bun run src/main.ts`), the SDK uses the copy of Claude Code it installed in `node_modules`. The

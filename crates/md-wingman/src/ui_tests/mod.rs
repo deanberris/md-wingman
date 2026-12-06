@@ -21,7 +21,7 @@ mod setup;
 mod update;
 mod view;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -315,16 +315,20 @@ impl SetupProbe for FakeProbe {
     }
 }
 
-/// A stand-in for the Keychain entry with the model provider's token.
+/// A stand-in for the Keychain entries with the providers' keys and tokens.
 #[derive(Default)]
 pub struct FakeTokens {
-    token: Mutex<Option<String>>,
+    tokens: Mutex<HashMap<String, String>>,
     pub reads: AtomicUsize,
 }
 
 impl FakeTokens {
+    /// The token for an Anthropic-compatible provider.
     pub fn stored(&self) -> Option<String> {
-        self.token.lock().unwrap().clone()
+        self.stored_as(crate::keychain::PROVIDER_TOKEN)
+    }
+    pub fn stored_as(&self, account: &str) -> Option<String> {
+        self.tokens.lock().unwrap().get(account).cloned()
     }
     pub fn reads(&self) -> usize {
         self.reads.load(Ordering::SeqCst)
@@ -332,16 +336,17 @@ impl FakeTokens {
 }
 
 impl TokenStore for FakeTokens {
-    fn load(&self) -> Result<Option<String>, String> {
+    fn load(&self, account: &str) -> Result<Option<String>, String> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(self.stored())
+        Ok(self.stored_as(account))
     }
-    fn store(&self, token: &str) -> Result<(), String> {
-        *self.token.lock().unwrap() = Some(token.to_string());
+    fn store(&self, account: &str, token: &str) -> Result<(), String> {
+        let mut tokens = self.tokens.lock().unwrap();
+        tokens.insert(account.to_string(), token.to_string());
         Ok(())
     }
-    fn clear(&self) -> Result<(), String> {
-        *self.token.lock().unwrap() = None;
+    fn clear(&self, account: &str) -> Result<(), String> {
+        self.tokens.lock().unwrap().remove(account);
         Ok(())
     }
 }
@@ -417,7 +422,9 @@ pub fn open(cx: &mut TestAppContext, setup: Setup) -> Harness {
     let failure = setup.assistant_fails;
     let tokens = Arc::new(FakeTokens::default());
     if let Some(token) = setup.provider_token {
-        tokens.store(token).unwrap();
+        tokens
+            .store(settings.provider.kind.keychain_account(), token)
+            .unwrap();
     }
     let connections: Arc<Mutex<Vec<Connection>>> = Arc::default();
     let updates = update::FakeUpdates::new(setup.installation);
@@ -436,6 +443,16 @@ pub fn open(cx: &mut TestAppContext, setup: Setup) -> Harness {
                         provider: None,
                         model: None,
                     },
+                    Connection::Provider { settings, .. }
+                        if settings.kind == crate::provider::ProviderKind::Anthropic =>
+                    {
+                        ServiceInfo {
+                            version: "test".into(),
+                            auth: AuthMode::ApiKey,
+                            provider: None,
+                            model: None,
+                        }
+                    }
                     Connection::Provider { settings, .. } => ServiceInfo {
                         version: "test".into(),
                         auth: AuthMode::Provider,

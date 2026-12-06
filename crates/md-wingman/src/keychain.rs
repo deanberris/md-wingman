@@ -1,6 +1,6 @@
 //! md-wingman's own keychain: a keychain file in the app's data directory
 //! (on macOS, `~/Library/Application Support/md-wingman/keychain/`) that
-//! holds the TypeSafe key and the model provider's token. The app never
+//! holds the TypeSafe key and the model providers' keys and tokens. The app never
 //! keeps anything in the login keychain.
 //!
 //! The file is an ordinary macOS keychain, encrypted with a random password
@@ -22,8 +22,13 @@ use std::sync::{Mutex, MutexGuard};
 
 /// The TypeSafe API key for the Jev pre-filter.
 pub const TYPESAFE_KEY: &str = "typesafe-api-key";
-/// The token for a model provider other than Claude.
+/// The token for an Anthropic-compatible model provider, such as OpenRouter.
 pub const PROVIDER_TOKEN: &str = "model-provider-token";
+/// The API keys for the providers that have their own entry in the Model
+/// Provider panel, one each, so switching between them loses none.
+pub const ANTHROPIC_KEY: &str = "anthropic-api-key";
+pub const OPENAI_KEY: &str = "openai-api-key";
+pub const GEMINI_KEY: &str = "gemini-api-key";
 
 /// The service name on every item, here and in the login keychain before.
 const SERVICE: &str = "md-wingman";
