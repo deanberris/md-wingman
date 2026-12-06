@@ -38,9 +38,9 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 
 ## Good to know
 
-- **Keychain prompts after updates.** If you use the Jev pre-filter, macOS asks for access to your TypeSafe key in the
-  Keychain. An ad-hoc signature changes with every build, so after you update, macOS may ask again even if you chose
-  Always Allow before.
+- **Your keys.** The TypeSafe key and a model provider's token are kept in md-wingman's own keychain file, not your
+  login keychain, so macOS doesn't ask for Keychain access after updates. Coming from 0.2.0 or earlier, md-wingman moves
+  them out of the login keychain the first time it needs them, and macOS may ask for access that one last time.
 - **Updates.** md-wingman downloads new versions in the background, checks them against `SHA256SUMS.txt` and
   their code signature, and installs them when you quit. A note in the status bar says when one is ready; click it to
   restart now. You don't need to approve updates in Privacy & Security. Coming from 0.1.0, which has no updater, update

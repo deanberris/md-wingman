@@ -59,7 +59,7 @@ put the key anywhere yourself.
 If they want a model other than Claude, such as OpenRouter or a local model
 in Ollama or LM Studio, Claude Code doesn't need to be signed in. They set it
 up in the app themselves (Assistant ▸ Model Provider…), which keeps the
-provider's token in their Keychain. You may help them install and start
+provider's token in md-wingman's own keychain. You may help them install and start
 Ollama or LM Studio and pull a model, after asking. Don't handle the token.
 
 ### 3. Build, sign and install
@@ -82,10 +82,7 @@ Signing:
   Xcode with their Apple ID, free), the script finds and uses it. Check with
   `security find-identity -v -p codesigning`.
 - Otherwise it signs ad-hoc. The app still opens normally, because a locally
-  built app isn't quarantined. The only cost is that macOS asks again for
-  Keychain access to the TypeSafe key after each rebuild. If the person
-  minds, they can sign in to Xcode (Settings ▸ Accounts) and you rerun the
-  script.
+  built app isn't quarantined, and it works the same.
 - To use a specific identity, set `WINGMAN_CODESIGN_IDENTITY`.
 
 Don't remove quarantine attributes, disable Gatekeeper or run `spctl` to get
@@ -107,7 +104,8 @@ Checking as you write can use Jev, TypeSafe's scoring model, to spend Claude
 requests only where they're needed. It needs a TypeSafe API key from
 <https://console.typesafe.ai/keys>. Tell the person about it, but let them turn
 it on in the app (Assistant ▸ Jev Pre-filter) and paste the key there. The app
-stores it in their Keychain. Don't handle the key yourself.
+stores it in its own keychain (`~/Library/Application
+Support/md-wingman/keychain/`, see the README). Don't handle the key yourself, and don't read or copy that folder.
 
 ### Updating later
 

@@ -27,7 +27,7 @@ pub struct Settings {
     /// search the web, so they take longer and use more of your plan.
     pub continuous_fact_check: bool,
     /// Grade paragraphs with Jev first, and check only what scores above
-    /// the threshold. The TypeSafe key is kept in the Keychain.
+    /// the threshold. The TypeSafe key is kept in the app's keychain.
     pub jev_prefilter: bool,
     /// The score (0 to 1) a grade must be above to act on.
     pub jev_threshold: f32,
@@ -49,7 +49,7 @@ pub struct Settings {
     /// doesn't open at launch any more. Assistant ▸ Setup… reopens it.
     pub setup_done: bool,
     /// Another model provider to use instead of Claude, such as OpenRouter
-    /// or Ollama. Its token is kept in the Keychain.
+    /// or Ollama. Its token is kept in the app's keychain.
     pub provider: crate::provider::ProviderSettings,
     /// Look for a new version at launch and once a day. Builds from the
     /// release workflow download it and install it on quit; builds from

@@ -13,6 +13,7 @@ mod footnotes;
 mod format;
 mod guide;
 mod jev;
+mod keychain;
 mod logging;
 mod outline;
 mod prefilter;

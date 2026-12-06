@@ -30,14 +30,14 @@ for a full look-over.
 
 The `jev_live_calibration` test sends fixed samples (typos, one typo, clean, awkward, claims, expert observations, and
 five readiness samples) and asserts which ones clear the threshold. It needs a TypeSafe key, so it is `#[ignore]`d and
-runs on the Mac, where the key is in the Keychain:
+runs on the Mac, where the key is in md-wingman's own keychain:
 
 ```sh
 cargo test -p md-wingman jev_live -- --ignored --nocapture
 ```
 
-Run it through Remote Control on the maintainer's Mac (see `build-and-run`). It reads the key from the Keychain or
-`WINGMAN_JEV_KEY`; never print, log or copy the key, and never ask the maintainer for it.
+Run it through Remote Control on the maintainer's Mac (see `build-and-run`). It reads the key from md-wingman's keychain
+or `WINGMAN_JEV_KEY`; never print, log or copy the key, and never ask the maintainer for it.
 
 ## Changing a rubric
 

@@ -99,9 +99,9 @@ model provider…** in setup), pick a preset or fill in your own, and press **Sa
 | [Ollama](https://docs.ollama.com/api/anthropic-compatibility) 0.14 or later, on this Mac | `http://localhost:11434` | none | `qwen3:14b` (pull it first) |
 | LM Studio's local server | `http://localhost:1234` | none | the loaded model's identifier |
 
-- The token is kept in your macOS Keychain, not in the settings file. Your Claude sign-in is never sent to the provider:
-  md-wingman always gives Claude Code the provider's token, or a placeholder when there is none, so it can't fall back
-  to your Claude login.
+- The token is kept in [md-wingman's own keychain](#where-your-keys-are-kept), not in the settings file. Your Claude
+  sign-in is never sent to the provider: md-wingman always gives Claude Code the provider's token, or a placeholder when
+  there is none, so it can't fall back to your Claude login.
 - **Fast model** is what Claude Code uses for its quick background calls, such as reading a fetched page. Leave it empty
   to use the main model.
 - **Web search** is off by default, because most providers don't run Anthropic's server-side search tool. Without it,
@@ -134,10 +134,9 @@ It builds the app and the assistant service, packages them as `md-wingman.app`, 
 `/Applications` (or `~/Applications` if `/Applications` isn't writable; set `WINGMAN_INSTALL_DIR` to choose). Run it
 again after `git pull` to update; the app tells you in its status bar when there's a new version.
 
-It signs with your Apple Development certificate when you have one (see [Jev pre-filter](#jev-pre-filter) for how to get
-one for free), and ad-hoc otherwise. Either way, macOS opens it without complaint: an app you build yourself isn't
-quarantined, so Gatekeeper doesn't ask for a Developer ID signature. The only difference is that with an ad-hoc
-signature, macOS asks again for Keychain access to your TypeSafe key after each rebuild.
+It signs with your Apple Development certificate when you have one (signing in to Xcode with your Apple ID under
+Settings ▸ Accounts creates one; a free account is enough), and ad-hoc otherwise. Either way, macOS opens it without
+complaint: an app you build yourself isn't quarantined, so Gatekeeper doesn't ask for a Developer ID signature.
 
 ### Have a coding agent build and install it
 
@@ -172,9 +171,6 @@ hand. In practice:
   gh attestation verify md-wingman-0.1.0-macos-arm64.dmg --repo deanberris/md-wingman
   shasum -a 256 -c SHA256SUMS.txt --ignore-missing
   ```
-
-- **Keychain "Always Allow" may not stick across updates.** An ad-hoc signature changes with every build, so after an
-  update macOS may ask again for access to your TypeSafe key.
 
 If you'd rather not approve an unsigned app, build it from source as above: an app you build yourself isn't quarantined,
 so none of this applies. Signed and notarized builds will come once the app is ready to package.
@@ -252,23 +248,29 @@ and references. It acts only on grades above 66%, and that includes finding refe
 Grading a paragraph costs a fraction of a cent. The status bar shows the latest grades.
 
 Turn it on with the **Jev pre-filter** button in the sidebar, or from Assistant ▸ Jev Pre-filter. The first time, it
-asks for your TypeSafe API key ([console.typesafe.ai/keys](https://console.typesafe.ai/keys)). The key is stored in your
-macOS Keychain under "md-wingman", never in the settings file. You can also save it from Terminal with `security
-add-generic-password -U -s md-wingman -a typesafe-api-key -w`, which asks for the key so it stays out of your shell
-history; the first time md-wingman reads it, macOS asks whether to allow that. To change or remove it, use Assistant ▸
-Set TypeSafe API Key…. If TypeSafe rejects the key, checking pauses until you set a new one. If Jev is busy, it waits
-and tries again.
+asks for your TypeSafe API key ([console.typesafe.ai/keys](https://console.typesafe.ai/keys)). The key is stored in
+[md-wingman's own keychain](#where-your-keys-are-kept), never in the settings file. To change or remove it, use
+Assistant ▸ Set TypeSafe API Key…. If TypeSafe rejects the key, checking pauses until you set a new one. If Jev is busy,
+it waits and tries again.
 
-md-wingman reads the key from the Keychain once per launch and keeps it in memory. When you build from source, macOS may
-still ask on every launch, because each rebuild gives the app a new code signature and macOS ties "Always Allow" to the
-signature. To make it stick, sign your builds with an Apple Development certificate:
+### Where your keys are kept
 
-1. In Xcode, open Settings ▸ Accounts and sign in with your Apple ID. A free account is enough. Under Manage
-   Certificates…, add an Apple Development certificate if there isn't one.
-2. Run `scripts/dev.sh` as usual. It signs the build with your Apple Development certificate (or with
-   `WINGMAN_CODESIGN_IDENTITY`). Choose Always Allow at the next Keychain prompt, and later rebuilds won't ask again.
+The TypeSafe key and a model provider's token live in a keychain of md-wingman's own, not in your login keychain:
+`~/Library/Application Support/md-wingman/keychain/md-wingman.keychain-db`. It is an ordinary macOS keychain file,
+encrypted with a random password that md-wingman makes up and keeps beside it in `keychain-password`, a file only your
+account can read. md-wingman unlocks the keychain itself whenever it reads or saves a key and locks it again straight
+after, so macOS never asks you for anything: not at launch, and not after a rebuild or an update, however the app is
+signed. The keychain isn't on your keychain search list, so Keychain Access and other apps don't show it.
 
-Ad-hoc signing (`codesign -s -`) doesn't help, because an ad-hoc signature also changes with every build.
+What this does and doesn't protect: the keys are encrypted on disk and out of the way of anything that goes through
+your login keychain, but a program running as you that reads both files can unlock the keychain, the same as it could
+read any other file of yours. Keeping the password where only md-wingman can get at it needs a Developer ID signature,
+which will come with packaged releases.
+
+If you used an earlier version, your keys were in the login keychain under "md-wingman". The first time md-wingman
+needs one, it moves it to its own keychain and deletes it from the login keychain; macOS may ask for access to the
+login keychain that one last time. To start afresh, quit md-wingman and delete the `keychain` folder: the keys are
+gone, and you enter them again in the app.
 
 ### Reviewing the whole document
 
@@ -414,7 +416,7 @@ cd service && bun test          # the assistant service
 The UI tests (`crates/md-wingman/src/ui_tests/`) open the real window
 headlessly with gpui's test harness and drive it with clicks, typing and
 shortcuts. A scripted assistant stands in for the service and a fake Jev for
-TypeSafe, so they need no Claude login, TypeSafe key or Keychain, and the
+TypeSafe, so they need no Claude login, TypeSafe key or keychain, and the
 pause before checking as you write runs on the test clock. CI runs all of it
 on macOS for every pull request.
 

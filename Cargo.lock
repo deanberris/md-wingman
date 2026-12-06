@@ -4218,6 +4218,7 @@ name = "md-wingman"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "core-foundation 0.10.1",
  "dirs 6.0.0",
  "futures",
  "gpui-kit",
@@ -4225,6 +4226,8 @@ dependencies = [
  "log",
  "markdown",
  "objc2 0.6.5",
+ "security-framework 3.7.0",
+ "security-framework-sys",
  "semver",
  "serde",
  "serde_json",
