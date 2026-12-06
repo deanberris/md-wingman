@@ -4,26 +4,27 @@ Status: proposal, 6 December 2026. Nothing here is built. Prices and terms were 
 
 ## Summary
 
-Build the iPhone and iPad app as a companion that talks to the md-wingman service on the writer's own Mac over
-Tailscale, and add an API-key mode for when the Mac is off. Do not put a Claude sign-in or OAuth token in the iOS app.
+The iPhone and iPad app is a stand-alone editor that calls a model provider directly with the writer's own API key. It
+supports Anthropic, OpenAI, Google Gemini and OpenRouter. It needs no Mac, no server and no Claude sign-in.
 
-- **Claude sign-in on the device is not allowed.** Anthropic's Claude Code legal page says third-party developers may
-  not offer Claude.ai login in their own apps, and may not collect or store Claude.ai session tokens. iOS also cannot
-  run Claude Code, so the app would have to hold the token itself. That is exactly the prohibited case.
-- **The Tailscale path keeps today's arrangement.** Claude Code stays on the Mac, unmodified, signed in by its owner.
-  The phone sends text to that person's own service and gets findings back. No credential leaves the Mac. This reads as
-  allowed for personal use. Ask Anthropic before selling it as "use your Claude plan on iPhone".
-- **The compliant on-device path is an API key.** A Max plan now includes $100 of Claude API credit a month, which
-  covers a writer's use many times over. A typical post costs about $1 on Claude Sonnet 5.5 by the estimate below.
+- **One Rust runner, four providers.** Each provider has its own web search, which fact-checking and reference finding
+  need. A shared Rust core hides the differences, so findings look the same as on the Mac.
+- **Keys stay on the device.** A key is pasted once in Settings, kept in the iOS Keychain, and sent only to its
+  provider.
+- **A post costs the writer about $0.30 to $1.90** in model use, depending on provider and model. A Max plan's $100
+  monthly API credit covers Anthropic use. Gemini's free tier covers copy-editing.
+- **Two access paths are set aside.** A Claude sign-in or OAuth token in the app breaks Anthropic's terms. Reaching the
+  Mac's service over Tailscale was judged too risky.
 - **The gap in the market is real but narrow.** No file-based Markdown editor on iOS does fact-checking with sources and
-  reference finding anchored to the text. The AI writing tools that come close do not work on your files.
-- **Build cost is about 10 to 16 weeks of work.** Running cost is about $99 a year, because users bring their own model
+  reference finding anchored to the text.
+- **Build cost is about 9 to 15 weeks of work.** Running cost is about $99 a year, because users bring their own model
   access.
 - **People would pay writing-app prices, not AI-tool prices.** A one-time unlock of about $25 fits the evidence. At 500
-  to 2,000 buyers that is roughly $10,000 to $42,000 after Apple's cut. It is a good companion to the Mac app and a weak
-  stand-alone business.
+  to 2,000 buyers that is roughly $10,000 to $42,000 after Apple's cut.
+- **The main new risk is App Review.** Apple has rejected at least one app for using an API key to unlock features. The
+  design keeps the editor complete without a key to answer that.
 
-This is not legal advice. The terms reading below quotes Anthropic's pages as fetched on 6 December 2026.
+This is not legal advice. Terms and prices below were fetched on 6 December 2026.
 
 ## Goals and product shape
 
@@ -35,8 +36,8 @@ Goals:
 - Open and save `.md` files where they already live in iCloud Drive. No import step and no private library.
 - Work well with dictation. System dictation and dictation keyboards go through the normal iOS text system.
 - Keep the Mac app's rule: never interrupt the writer. No alerts, sheets or sign-in prompts while typing or dictating.
-- Use the same prompts, findings model and Jev pre-filter as the Mac app, so results match across devices.
-- Stay inside Anthropic's terms without relying on a loophole.
+- Use the same prompts, findings model and Jev pre-filter as the Mac app, so the app behaves the same on every device.
+- Stay inside each provider's terms. Every request uses a key the provider issued to the writer.
 
 Not goals for the first version: a bibliography manager, collaboration, a private sync service, Android, or hosting
 models for users.
@@ -52,8 +53,8 @@ How it looks on each device:
 | Keyboard | On-screen and dictation | Hardware keyboard shortcuts, ⌘E to check the paragraph |
 
 Checks run in the background after a pause in typing, as continuous mode does on the Mac. The status line shows which
-model access is in use and whether the Mac is reachable. When the Mac is unreachable the app keeps working as a plain
-editor and queues nothing silently: the status line says checks are paused.
+provider and model are in use. With no key set or no network, the app keeps working as a plain editor and the status
+line says checks are paused.
 
 ## Files in iCloud Drive
 
@@ -77,7 +78,72 @@ Support/md-wingman/fact-checks/`, keyed by a hash of the text, and the iOS app k
 findings should follow the document, a later version can write a sidecar file next to the post. That is a format
 decision for both apps, so it is left open here.
 
-## Path 1: Claude sign-in on the device
+## Model access: the writer's own API key
+
+The app calls the model provider straight from the device, over HTTPS, with a key the writer pastes in. Nothing passes
+through a server run by the project.
+
+```text
+ iPhone / iPad
+┌───────────────────────────────┐        HTTPS, the writer's key
+│ md-wingman for iOS            │ ─────▶ Anthropic
+│  screen (gpui or Swift shell) │ ─────▶ OpenAI
+│  wingman-core (Rust)          │ ─────▶ Google Gemini
+│   findings · Jev · providers  │ ─────▶ OpenRouter
+└───────────────────────────────┘
+```
+
+### The four providers
+
+Copy-editing needs only text in and a structured reply out. Fact-checking and reference finding also need web search,
+and each provider does that differently.
+
+| Provider | Web search | Search price | Notes |
+|---|---|---|---|
+| [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) | Built-in web search and web fetch tools | $10 per 1,000 searches. Fetch is free beyond tokens | The models the Mac app's prompts were tuned on |
+| [OpenAI](https://developers.openai.com/api/docs/pricing) | Built-in web search tool | $10 per 1,000 calls, plus the tokens of what it reads | |
+| [Google Gemini](https://aistudio.google.com/docs/pricing) | Grounding with Google Search | 5,000 requests a month free on the paid tier, then $14 per 1,000 | The free tier has no search, so it covers copy-editing only |
+| [OpenRouter](https://openrouter.ai/docs/features/web-search) | Its own web search tool, or the model's native search | $7 per 1,000 requests with the default engine, Exa. Native search at the provider's price | One key for many models. Structured replies work only on some models. Credit purchases carry a 5.5% fee |
+
+### How the app hides the differences
+
+- **One interface, four adapters.** `wingman-core` gets a provider interface with an adapter for each API. Each adapter
+  turns a task into that provider's request and turns the streamed reply back into the events the Mac app already
+  handles: `delta`, `status`, `done` and `error` (see [architecture.md](architecture.md)).
+- **Same tasks and limits.** Copy-edit runs with no tools in one turn. Fact-check and find-references run with search
+  only, with a cap on searches per run, as the service caps turns today.
+- **Replies checked in the core.** Every provider is asked for the same reply schema, using its structured-output
+  feature where it has one. The core validates the reply anyway and asks once for a repair if it fails. Whether Gemini
+  allows search and a schema in one request needs checking in the spike.
+- **Citations normalised.** Each provider returns sources in its own shape. The adapter maps them to the link list a
+  finding already carries.
+- **Model choice.** Each provider has a default model and a faster one for copy-editing. The writer can type any model
+  id. For OpenRouter the app lists models from its API.
+
+### Keys
+
+- Keys are entered in Settings, never from a prompt while writing. Without a key the app is a complete editor, and the
+  status line says no model is set.
+- Each key is stored in the iOS Keychain, on this device only, and is not synced through iCloud.
+- A key is sent only to its own provider. Keys and document text are never logged, by the same rules as the Mac app.
+- Settings suggests setting a spending limit on the key at the provider.
+
+### Claude plans and API credit
+
+A Max plan includes [$100 of Claude API credit a month, and Ultra
+$200](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers). An Anthropic key from the linked
+Console organisation draws on that credit, so the plan can pay for iOS use through a key that third-party apps are
+allowed to use. The credit does not roll over and is not included in Pro.
+
+### Results will differ by provider
+
+The prompts were written for Claude. Before a provider is listed as supported, a fixed set of paragraphs with known
+errors and checkable claims runs against it, and the app says which tasks each provider is good at. The Jev pre-filter
+is separate from all four and works the same with any of them.
+
+## Access paths set aside
+
+### Claude sign-in on the device
 
 An iOS app that signs in to Claude itself, or holds a Claude OAuth token, breaks Anthropic's published rules. This path
 should not be built.
@@ -109,80 +175,18 @@ third-party clients ([The
 Register](https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546)).
 The risk is to the writer's Claude account, not only to the app.
 
-### Compliant ways to get the same result
+### The Mac's service over Tailscale
 
-| Option | How it works | Who pays |
-|---|---|---|
-| API key on the device | The writer pastes an Anthropic API key once. It is kept in the iOS Keychain. The app calls the Messages API directly with the web search tool | The writer's Claude Console account. Max plans include [$100 of API credit a month, Ultra $200](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) |
-| Another provider | The same provider mode the Mac app has: OpenRouter, or Ollama or LM Studio on the Mac reached over Tailscale | The provider, or nothing for a local model |
-| The Mac's service over Tailscale | Path 2 below. Claude Code stays on the Mac | The Claude plan's limits |
-| Approval from Anthropic | The Agent SDK note allows exceptions "previously approved". The legal page points to [contact sales](https://www.anthropic.com/contact-sales) for questions | Depends on the answer |
+The iOS app could instead reach `wingman-service` on the writer's Mac across a tailnet, and use whatever the Mac is
+signed in with. The maintainer set this aside on 7 December 2026 as too risky. The reasons:
 
-The monthly API credit matters most here. It gives a Max subscriber the thing this path was after, model use already
-paid for by the plan, through a key that third-party apps are allowed to use. The credit does not roll over and is not
-available on Pro.
+- Anthropic's legal page bars developers from routing requests "through Free, Pro, Max, or Ultra plan credentials on
+  behalf of their users". A user's own Mac doing the routing may or may not fall under that, and the answer matters once
+  the app is sold.
+- It needs an always-on Mac, the Tailscale app, and a pairing step. iOS allows one VPN at a time.
+- It needs new service code: a network listener, pairing, a launchd agent and result pickup after a dropped connection.
 
-## Path 2: the Mac's service over Tailscale
-
-The iOS app connects to `wingman-service` on the writer's Mac across their tailnet and speaks the protocol the Mac app
-already uses (see [architecture.md](architecture.md)). This is the path to build first.
-
-```text
- iPhone / iPad                        the tailnet                     the Mac
-┌──────────────────────┐   WebSocket over HTTPS    ┌──────────────────────────────────┐
-│ md-wingman for iOS   │ ────────────────────────▶ │ tailscale serve (HTTPS, tailnet) │
-│ editor, findings     │ ◀──────────────────────── │   └▶ wingman-service on 127.0.0.1│
-│ Rust core + transport│   NDJSON events           │        └▶ Claude Code (`claude`) │
-└──────────────────────┘                           └──────────────────────────────────┘
-```
-
-### Why it fits
-
-- The service takes text in the request and returns findings. It reads no files, so it does not care where the document
-  lives.
-- Whatever the Mac is set up with keeps working: a Claude plan, an API key, or another provider. The `hello` reply
-  already reports which.
-- No credential is on the phone. The phone holds only a pairing token for the writer's own service.
-
-### What has to change on the Mac
-
-Today the service listens on a Unix socket with mode 0600 and exits when the Mac app closes its stdin. A phone cannot
-reach that. The changes:
-
-1. **A remote listener.** A `--listen 127.0.0.1:<port>` mode that carries the same one-JSON-object-per-line messages
-   over a WebSocket. `tailscale serve` puts it on `https://<mac>.<tailnet>.ts.net`, reachable only inside the tailnet,
-   with a certificate Tailscale manages. The service never binds a public address.
-2. **Pairing.** The Mac app shows a QR code holding the tailnet address and a random token. The iOS app scans it and
-   keeps the token in its Keychain. The service refuses any connection without it. Tailscale Serve also passes the
-   caller's tailnet identity in a header, which the service checks against an allow-list.
-3. **A life of its own.** A launchd agent runs the service when the Mac app is closed. The Mac must be awake, so the
-   setup screen says to turn on "Wake for network access" or keep the Mac from sleeping.
-4. **Tasks that survive a dropped connection.** iOS suspends apps in the background, and a fact-check can run for a
-   minute. The service keeps a finished result for a few minutes so the app can collect it on reconnect, by task id.
-5. **Protocol version 2.** The `hello` gains the token and a device name. Everything else stays, so the Mac app and the
-   contract fixtures change little.
-
-### Limits to design around
-
-- The writer installs the Tailscale app and connects it. iOS allows one VPN at a time, so a work or privacy VPN turns
-  Tailscale off.
-- Tailscale's [Personal plan](https://tailscale.com/pricing) is free for up to 6 users with unlimited devices, and is
-  marked for non-commercial use. Each user brings their own tailnet, so that limit applies to them, not to the app.
-- Embedding Tailscale in the app, so the Tailscale app is not needed, may be possible with Tailscale's embedding
-  libraries. That was not verified for iOS, so it is not in the plan.
-- Tailscale is a convenience, not a requirement. Any private route to the Mac works, since the app only needs an HTTPS
-  address and the token.
-
-### Terms reading
-
-This keeps the case Anthropic's legal page explicitly leaves open: "an end user ... signing in to the unmodified Claude
-Code binary with their own Claude subscription". The writer runs it on their own Mac, for themselves, at an individual's
-volume. That reads as within the rules for personal use.
-
-Selling an app whose headline is "use your Claude plan from your iPhone" is less clear. The same page bars developers
-from routing requests "through Free, Pro, Max, or Ultra plan credentials on behalf of their users". The user runs the
-service, not the developer, but Anthropic may not draw the line there. Ask them before a public release leans on this
-path, and make API-key mode the default in the App Store build until they answer.
+Nothing in the API-key design blocks adding it later for personal use.
 
 ## Architecture and build plan
 
@@ -196,12 +200,14 @@ A new `crates/wingman-core`, with no UI toolkit in it, holds what both apps need
 - findings and suggestions, and how they anchor to text and follow edits
 - the continuous-mode debounce and the Jev pre-filter client (the app already calls TypeSafe directly from Rust)
 - reflow, footnotes and other Markdown helpers
-- `wingman-client`, with the transport made swappable: the Unix socket on the Mac, a WebSocket for a remote service
-- a new direct runner that calls the Claude Messages API with an API key, for use without the Mac
+- the task prompts and reply schemas, moved out of `service/src/tasks.ts` into data files that the service and the core
+  both read
+- the new provider runner with its four adapters
 
-The direct runner is needed because the service is TypeScript on the Agent SDK and cannot run on iOS. It uses the same
-prompts and reply schemas as `service/src/tasks.ts`. Those move to data files that both the service and the core read,
-and the contract fixtures check both.
+The Mac app keeps its service and Claude Code. The service is TypeScript on the Agent SDK and cannot run on iOS, which
+is why the runner is new Rust code. The contract fixtures check that the service and the runner produce the same shapes.
+Later, the same runner could give the Mac app OpenAI and Gemini keys without Claude Code installed. That is not in this
+plan.
 
 ### Options for the iOS screen
 
@@ -220,15 +226,14 @@ Option A keeps the project's Rust-only preference for everything that matters, w
 
 | Phase | Work | Estimate |
 |---|---|---|
-| 0. Spikes | gpui on an iPad, a UniFFI hello, the service reached through `tailscale serve` | 1 week |
-| 1. Remote service | Listener, pairing, launchd agent, result pickup, protocol 2, Mac setup screen | 1 to 2 weeks |
-| 2. Shared core | Move logic out of the Mac app crate, swappable transport, tests | 1 to 2 weeks |
-| 3. iOS app, first version | Document browser, editor, marks, findings sheet and pane, Preview, the Tailscale path, TestFlight | 3 to 5 weeks |
-| 4. On-device access | Direct runner with an API key, provider mode, Keychain, Jev key | 2 weeks |
-| 5. Release | Accessibility, iPad keyboard, App Store listing and review, a demo mode for the reviewer | 2 to 4 weeks |
+| 0. Spikes | gpui on an iPad, a UniFFI hello, one fact-check with search against each of the four providers from Rust | 1 week |
+| 1. Shared core | Move logic out of the Mac app crate, prompts and schemas into data files, tests | 1 to 2 weeks |
+| 2. Provider runner | Four adapters, streaming, search, reply validation, recorded fixtures, the evaluation set | 2 to 3 weeks |
+| 3. iOS app, first version | Document browser, editor, marks, findings sheet and pane, Preview, key settings, TestFlight | 3 to 5 weeks |
+| 4. Release | Accessibility, iPad keyboard, App Store listing and review, a demo mode for the reviewer | 2 to 4 weeks |
 
-The total is 10 to 16 weeks of focused work. These are estimates, not measurements. Phases 1 and 2 also improve the Mac
-app, and phase 1 alone lets a second Mac use the first one's service.
+The total is 9 to 15 weeks of focused work. These are estimates, not measurements. Phase 2 can start with Anthropic and
+OpenRouter, which between them reach every model, and add OpenAI and Gemini directly after.
 
 ## Competing apps
 
@@ -272,8 +277,8 @@ iA Writer AI notes, are from general knowledge of those apps and were not re-che
 
 ## Costs
 
-Building it costs time, about 10 to 16 weeks. Running it costs the developer about $99 a year, because each user pays
-for their own model use.
+Building it costs time, about 9 to 15 weeks. Running it costs the developer about $99 a year, because each user pays for
+their own model use.
 
 ### Fixed costs
 
@@ -281,14 +286,13 @@ for their own model use.
 |---|---|---|
 | Apple Developer Program | $99 a year | From memory, since Apple's membership page did not show the price when fetched. The same membership gives the Mac app its Developer ID and notarization |
 | Apple's commission | 15% of sales | [Small Business Program](https://developer.apple.com/app-store/small-business-program/) rate, for developers under $1 million a year in proceeds |
-| Tailscale | $0 | Each user's own Personal plan |
-| Servers | $0 | There is no backend. The app talks to the user's Mac or to the model provider |
+| Servers | $0 | There is no backend. The app talks to the model provider directly |
+| Test keys | A few dollars a month | For the evaluation set across four providers |
 
 ### What a user pays for model use
 
-Over Tailscale with a Claude plan, use counts against the plan's limits and costs nothing extra. With an API key, the
-cost depends on how much checking a post gets. This is an estimate for one 1,500-word post. md-wingman's real token use
-has not been measured, so the workload is an assumption.
+The cost depends on how much checking a post gets and on the model. This is an estimate for one 1,500-word post.
+md-wingman's real token use has not been measured, so the workload is an assumption.
 
 | | Input tokens | Output tokens | Web searches |
 |---|---|---|---|
@@ -298,14 +302,22 @@ has not been measured, so the workload is an assumption.
 | 1 whole-document review | 4,000 | 1,500 | 0 |
 | **One post** | **326,500** | **17,500** | **25** |
 
-At [Claude API prices](https://platform.claude.com/docs/en/about-claude/pricing) on 6 December 2026, with web search at
-$10 per 1,000 searches and no prompt caching:
+At each provider's list prices on 6 December 2026, with no prompt caching. The same token counts are used for every
+model, though tokenizers differ.
 
-| Model | Price per million tokens, in and out | One post | 8 posts a month | 30 posts a month |
-|---|---|---|---|---|
-| Claude Haiku 5.5 | $0.10 and $0.50 | $0.29 | $2.30 | $8.80 |
-| Claude Sonnet 5.5 | $2 and $10 | $1.08 | $8.60 | $32 |
-| Claude Opus 5.5 | $4 and $20 | $1.91 | $15 | $57 |
+| Provider and model | Per million tokens, in and out | Search for one post | One post | 8 posts a month | 30 posts a month |
+|---|---|---|---|---|---|
+| Anthropic Claude Haiku 5.5 | $0.10 and $0.50 | $0.25 | $0.29 | $2.30 | $8.80 |
+| Anthropic Claude Sonnet 5.5 | $2 and $10 | $0.25 | $1.08 | $8.60 | $32 |
+| Anthropic Claude Opus 5.5 | $4 and $20 | $0.25 | $1.91 | $15 | $57 |
+| OpenAI gpt-6-luna | $0.10 and $0.50 | $0.25 | $0.29 | $2.30 | $8.80 |
+| OpenAI gpt-6.1-terra | $1 and $5 | $0.25 | $0.66 | $5.30 | $20 |
+| OpenAI gpt-6.2-sol | $2 and $10 | $0.25 | $1.08 | $8.60 | $32 |
+| Gemini 3.8 Flash | $0.75 and $3.75 | $0, inside the free allowance | $0.31 | $2.50 | $9.30 |
+| Gemini 3.1 Pro Preview | $2 and $12 | $0, inside the free allowance | $0.86 | $6.90 | $26 |
+
+Gemini 3.8 Flash doubles in price on 1 January 2027, which takes a post to about $0.62. Through OpenRouter a post costs
+the model's price there, plus about $0.18 for 25 searches with Exa, plus the 5.5% fee on credit purchases.
 
 Fact-checking dominates, because search results are long. The Jev pre-filter lowers all of these by skipping paragraphs
 that do not need a check. A Max subscriber's $100 monthly API credit covers even daily posting on Opus.
@@ -326,9 +338,9 @@ comparisons and reasoning. There is no survey or sales data behind it.
 
 | Group | Why they would pay | Size |
 |---|---|---|
-| md-wingman Mac users with a Claude plan | The same assistant on the couch or the train, at no extra model cost | As large as the Mac app's user base, which is just starting |
-| Technical writers and bloggers with an API key or a Max plan's credit | Fact-checking and references on their own files, with a model they choose | Small. They must be comfortable pasting a key |
-| iA Writer and Ulysses users who want checking without a ghostwriter | A copy desk that leaves the words theirs | The largest group, and the hardest to reach. Most will not set up a key or a tailnet |
+| md-wingman Mac users | The same assistant away from the desk | As large as the Mac app's user base, which is just starting |
+| Technical writers and bloggers who already hold an API key | Fact-checking and references on their own files, with a model they choose. Four providers means most key holders are covered | Small. They must be comfortable pasting a key |
+| iA Writer and Ulysses users who want checking without a ghostwriter | A copy desk that leaves the words theirs | The largest group, and the hardest to reach. Most have never created an API key |
 
 ### What limits the price
 
@@ -337,7 +349,8 @@ comparisons and reasoning. There is no survey or sales data behind it.
 - The comparison set charges $19.99 once (iA Writer) or $20 to $40 a year (Drafts, Bear, Ulysses).
 - The Mac app is free and open source under Apache 2.0. A paid iOS build is normal for open-source apps, since the App
   Store build is a convenience. A high price would still sit oddly beside a free Mac app.
-- Setup is real work: a tailnet and an always-on Mac, or an API key. Each step loses buyers.
+- Setup is real work: the writer must create an API key and paste it in. That step loses buyers. Gemini's free tier
+  softens it for copy-editing.
 
 ### Pricing options
 
@@ -349,29 +362,30 @@ comparisons and reasoning. There is no survey or sales data behind it.
 | Hosted plan later | $9.99 a month, no key needed | Reaches the largest group | Needs the backend described under Costs, and thin margins |
 
 With the one-time unlock, each sale brings in about $21 after Apple's 15%. That is about $10,600 at 500 buyers and
-$42,500 at 2,000. Against 10 to 16 weeks of work, it pays as a product only near the top of that range. It pays more
+$42,500 at 2,000. Against 9 to 15 weeks of work, it pays as a product only near the top of that range. It pays more
 reliably as the thing that makes the Mac app a complete setup.
 
-A cheap test comes before any of this: a waitlist on md-wingman.dev that asks which access path people would use and
-what they would pay, and a TestFlight build for the first hundred.
+A cheap test comes before any of this: a waitlist on md-wingman.dev that asks which provider people would use and what
+they would pay, and a TestFlight build for the first hundred.
 
 ## Risks and open questions
 
 | Risk | What happens | Response |
 |---|---|---|
-| Anthropic reads the Tailscale path as routing plan credentials | The App Store build could not offer it | Ask Anthropic before release. Default the public build to API-key mode. Keep the Tailscale path for source builds and personal use |
-| Anthropic changes how the Agent SDK draws on plans | A change was announced for June 2026 and then paused. It could return | The service already supports API keys and other providers, so the app keeps working |
+| App Review rejects an app that needs the user's API key | Apple rejected one such app in 2024 under guideline 3.1.1, saying the key unlocked features outside In-App Purchase ([developer forum thread](https://developer.apple.com/forums/thread/763884)). Other key-based apps are on the store | Keep the editor complete without a key. Sell the assistant unlock through In-App Purchase. Present the key as connecting the writer's own provider account. Ship a demo mode so the reviewer needs no key |
+| Results differ between providers | A weak model gives poor fact-checks and the app takes the blame | The evaluation set, a supported list per task, and sensible default models |
+| Four APIs to keep up with | A provider changes its search tool or reply format | Thin adapters, recorded fixtures in CI, and OpenRouter as a route to any model if a direct adapter breaks |
+| A key leaks from the device | Someone else spends the writer's money | Keychain storage on the device only, no logging, and the spending-limit advice in Settings |
 | gpui on iOS is not ready | The spike fails | Build the Swift shell over the Rust core. One week lost |
-| App Review cannot test an app that needs a Mac and a tailnet | Rejection | Ship a demo mode built on the existing `WINGMAN_FAKE` runner, and give the reviewer API-key steps |
-| The Mac is asleep or Tailscale is off | Checks stop | The status line says so. API-key mode is the fallback. Nothing interrupts the writer |
-| Document text crosses the network | Privacy concern | Over Tailscale it goes only to the user's Mac. In API-key mode it goes to the provider, as on the Mac. No text is logged, by the existing logging rules |
+| Document text goes to the chosen provider | Privacy concern | The status line names the provider. Text goes only there, never through a server run by the project |
 
 Open questions for the maintainer:
 
-- Is this a personal tool first, with a public release later, or a product from the start? The first needs only phases 0
-  to 3.
+- Is this a personal tool first, with a public release later, or a product from the start? The first can skip the
+  release phase.
+- Which provider is built first?
 - Should findings follow the document between devices in a sidecar file, or stay per device?
-- Should Anthropic be asked about the Tailscale path now, or only before a public release?
+- Should the Mac app get the same four-provider runner later, so it works without Claude Code?
 
 ## Sources
 
@@ -382,11 +396,16 @@ All pages were opened on 6 December 2026.
   plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), [API credits
   for Max, Ultra, and Team plans](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers), [Claude
   API pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+- Other providers: [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), [Gemini API
+  pricing](https://aistudio.google.com/docs/pricing), [OpenRouter web
+  search](https://openrouter.ai/docs/features/web-search), [OpenRouter structured
+  outputs](https://openrouter.ai/docs/features/structured-outputs), [OpenRouter platform
+  fee](https://openrouter.ai/blog/announcements/simplifying-our-platform-fee/)
 - Enforcement history: [The Register, 20 February
   2026](https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546)
-- Tailscale: [pricing](https://tailscale.com/pricing)
 - gpui on iOS: [zed-industries/zed pull request 63068](https://github.com/zed-industries/zed/pull/63068)
-- Apple: [App Store Small Business Program](https://developer.apple.com/app-store/small-business-program/)
+- Apple: [App Store Small Business Program](https://developer.apple.com/app-store/small-business-program/), [developer
+  forum thread on guideline 3.1.1 and API keys](https://developer.apple.com/forums/thread/763884)
 - Competitors: [iA Writer on the App Store](https://apps.apple.com/us/app/ia-writer/id775737172), [Ulysses
   pricing](http://ulysses.app/pricing/), [Obsidian pricing](https://obsidian.md/pricing), [Bear
   Pro](https://bear.app/faq/features-and-price-of-bear-pro/), [Drafts on the App
