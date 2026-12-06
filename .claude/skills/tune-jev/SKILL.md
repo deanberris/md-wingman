@@ -36,8 +36,8 @@ runs on the Mac, where the key is in md-wingman's own keychain:
 cargo test -p md-wingman jev_live -- --ignored --nocapture
 ```
 
-Run it through Remote Control on the maintainer's Mac (see `build-and-run`). It reads the key from md-wingman's keychain or
-`WINGMAN_JEV_KEY`; never print, log or copy the key, and never ask the maintainer for it.
+Run it through Remote Control on the maintainer's Mac (see `build-and-run`). It reads the key from md-wingman's keychain
+or `WINGMAN_JEV_KEY`; never print, log or copy the key, and never ask the maintainer for it.
 
 ## Changing a rubric
 
