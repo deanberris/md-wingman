@@ -437,3 +437,116 @@ fn showing_a_finding_from_the_sidebar_scrolls_the_preview_to_it(cx: &mut TestApp
     settle(&h, cx);
     assert_eq!(h.read(cx, |ws, cx| ws.preview_painted(cx)), ["Their are"]);
 }
+
+/// A document with a typo fixed and a claim checked, shown in the preview.
+fn checked_in_the_preview(cx: &mut TestAppContext) -> Harness {
+    let h = open(
+        cx,
+        Setup {
+            text: TYPOS,
+            ..Default::default()
+        },
+    );
+    h.cursor_at(cx, "three");
+    h.click(cx, "run-copy-edit");
+    h.assistant
+        .send(0, copy_edit_reply(&[("Their are", "There are")]));
+    cx.run_until_parked();
+    h.cursor_at(cx, "tallest");
+    h.click(cx, "run-fact-check");
+    h.assistant.send(
+        1,
+        fact_check_reply(&[("The tallest was built in 1890.", "disputed")]),
+    );
+    cx.run_until_parked();
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    h
+}
+
+fn bubble_button(name: &str, id: u64) -> gpui_kit::ElementId {
+    gpui_kit::ElementId::NamedInteger(format!("{name}-bubble").into(), id)
+}
+
+#[gpui_kit::test]
+fn a_findings_words_are_a_link_that_opens_its_bubble(cx: &mut TestAppContext) {
+    let h = checked_in_the_preview(cx);
+    let edit = h.finding_id(cx, "Their are");
+    let claim = h.finding_id(cx, "The tallest was built in 1890.");
+    let markdown = h.read(cx, |ws, cx| ws.preview_markdown(cx));
+    assert!(
+        markdown.contains(&format!("[Their are](finding:{edit})")),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(&format!(
+            "[The tallest was built in 1890.](finding:{claim})"
+        )),
+        "{markdown}"
+    );
+    // The preview reads as it did, and is painted where it was.
+    assert_eq!(
+        h.read(cx, |ws, cx| ws.preview_text(cx)).trim_end(),
+        "Their are three towers in teh city.\nThe tallest was built in 1890."
+    );
+    let mut painted = h.read(cx, |ws, cx| ws.preview_painted(cx));
+    painted.sort();
+    assert_eq!(painted, ["The tallest was built in 1890.", "Their are"]);
+
+    assert!(!h.exists(cx, "finding-bubble"));
+    let at = gpui_kit::point(px(300.), px(200.));
+    h.update(cx, |ws, _, cx| ws.open_bubble(claim, at, cx));
+    settle(&h, cx);
+    assert!(h.exists(cx, "finding-bubble"));
+    assert_eq!(h.read(cx, |ws, _| ws.bubble_finding()), Some(claim));
+    // A claim can be dismissed from its bubble, which goes with it.
+    assert!(!h.exists(cx, bubble_button("accept", claim)));
+    h.click(cx, bubble_button("dismiss", claim));
+    settle(&h, cx);
+    assert!(!h.exists(cx, "finding-bubble"));
+    assert_eq!(h.read(cx, |ws, _| ws.bubble_finding()), None);
+    assert_eq!(h.read(cx, |ws, cx| ws.preview_painted(cx)), ["Their are"]);
+    let markdown = h.read(cx, |ws, cx| ws.preview_markdown(cx));
+    assert!(
+        !markdown.contains(&format!("finding:{claim}")),
+        "{markdown}"
+    );
+}
+
+#[gpui_kit::test]
+fn an_edit_is_accepted_from_its_bubble_without_leaving_the_preview(cx: &mut TestAppContext) {
+    let h = checked_in_the_preview(cx);
+    let edit = h.finding_id(cx, "Their are");
+    let at = gpui_kit::point(px(300.), px(200.));
+    h.update(cx, |ws, _, cx| ws.open_bubble(edit, at, cx));
+    settle(&h, cx);
+    h.click(cx, bubble_button("accept", edit));
+    settle(&h, cx);
+    assert_eq!(h.read(cx, |ws, _| ws.mode), ViewMode::Preview);
+    assert!(h.text(cx).starts_with("There are"), "{}", h.text(cx));
+    assert!(!h.exists(cx, "finding-bubble"));
+    let shown = h.read(cx, |ws, cx| ws.preview_text(cx));
+    assert!(shown.starts_with("There are"), "{shown}");
+    // The claim further on is still a link, and still painted.
+    assert_eq!(
+        h.read(cx, |ws, cx| ws.preview_painted(cx)),
+        ["The tallest was built in 1890."]
+    );
+}
+
+#[gpui_kit::test]
+fn a_bubble_closes_when_the_preview_is_left(cx: &mut TestAppContext) {
+    let h = checked_in_the_preview(cx);
+    let edit = h.finding_id(cx, "Their are");
+    let at = gpui_kit::point(px(300.), px(200.));
+    h.update(cx, |ws, _, cx| ws.open_bubble(edit, at, cx));
+    settle(&h, cx);
+    assert!(h.exists(cx, "finding-bubble"));
+    h.click(cx, "mode-raw");
+    settle(&h, cx);
+    assert!(!h.exists(cx, "finding-bubble"));
+    h.click(cx, "mode-preview");
+    settle(&h, cx);
+    assert!(!h.exists(cx, "finding-bubble"));
+    assert_eq!(h.read(cx, |ws, _| ws.bubble_finding()), None);
+}

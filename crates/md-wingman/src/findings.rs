@@ -336,9 +336,6 @@ impl Workspace {
         let Some((span, replacement)) = combine_edits(&text, edits) else {
             return false;
         };
-        if self.mode == ViewMode::Preview {
-            self.set_mode(ViewMode::Raw, window, cx);
-        }
         let end = span.start + replacement.len();
         let new_span = span.start..end;
         self.editor().update(cx, |state, cx| {
