@@ -246,6 +246,7 @@ test("status counts the sources read so far", async () => {
 });
 
 const localModel: Provider = {
+  api: "anthropic",
   name: "Ollama",
   baseUrl: "http://localhost:11434",
   model: "qwen3",

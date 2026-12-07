@@ -6,7 +6,7 @@ use std::process::Command;
 use futures::channel::mpsc;
 use wingman_client::{AuthMode, Client, Event, Service, ServiceInfo, TaskKind};
 
-use crate::provider::ProviderSettings;
+use crate::provider::{ProviderKind, ProviderSettings};
 
 /// Where the assistant service is, from the app's point of view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,8 +144,9 @@ pub enum Connection {
     /// Claude Code as it is: the Claude plan, or whatever `WINGMAN_AUTH`
     /// and the other `WINGMAN_*` variables in the environment say.
     Claude(AuthMode),
-    /// The model provider from the settings, with its token from the
-    /// Keychain.
+    /// The provider from the settings, with its key or token from the
+    /// Keychain: an Anthropic API key, OpenAI, Gemini, or an
+    /// Anthropic-compatible endpoint.
     Provider {
         settings: ProviderSettings,
         token: Option<String>,
@@ -158,10 +159,23 @@ impl Connection {
     pub fn configure(&self, command: &mut Command) -> AuthMode {
         match self {
             Connection::Claude(auth) => *auth,
+            Connection::Provider { settings, token }
+                if settings.kind == ProviderKind::Anthropic =>
+            {
+                // Claude through Claude Code, on the key instead of the plan.
+                command
+                    .env("ANTHROPIC_API_KEY", token.as_deref().unwrap_or_default())
+                    .env_remove("WINGMAN_MODEL");
+                if !settings.model.trim().is_empty() {
+                    command.env("WINGMAN_MODEL", settings.model.trim());
+                }
+                AuthMode::ApiKey
+            }
             Connection::Provider { settings, token } => {
                 command
+                    .env("WINGMAN_PROVIDER_API", settings.kind.api())
                     .env("WINGMAN_PROVIDER_NAME", settings.display_name())
-                    .env("WINGMAN_PROVIDER_URL", settings.base_url.trim())
+                    .env_remove("WINGMAN_PROVIDER_URL")
                     .env("WINGMAN_MODEL", settings.model.trim())
                     .env(
                         "WINGMAN_WEB_SEARCH",
@@ -169,6 +183,10 @@ impl Connection {
                     )
                     .env_remove("WINGMAN_PROVIDER_TOKEN")
                     .env_remove("WINGMAN_FAST_MODEL");
+                // OpenAI and Gemini have their own URLs, which the service knows.
+                if settings.kind == ProviderKind::Compatible {
+                    command.env("WINGMAN_PROVIDER_URL", settings.base_url.trim());
+                }
                 if !settings.fast_model.trim().is_empty() {
                     command.env("WINGMAN_FAST_MODEL", settings.fast_model.trim());
                 }
@@ -199,7 +217,7 @@ impl ServiceStatus {
             ServiceStatus::Starting => "Assistant starting…".into(),
             ServiceStatus::Ready(info) => match info.auth {
                 AuthMode::Subscription => "Assistant ready · Claude subscription".into(),
-                AuthMode::ApiKey => "Assistant ready · API key".into(),
+                AuthMode::ApiKey => "Assistant ready · Anthropic API key".into(),
                 AuthMode::Provider => format!(
                     "Assistant ready · {} · {}",
                     info.provider.as_deref().unwrap_or("model provider"),
@@ -222,7 +240,7 @@ pub fn task_title(task: TaskKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::Connection;
-    use crate::provider::ProviderSettings;
+    use crate::provider::{ProviderKind, ProviderSettings};
     use std::process::Command;
     use wingman_client::AuthMode;
 
@@ -239,6 +257,7 @@ mod tests {
         let connection = Connection::Provider {
             settings: ProviderSettings {
                 enabled: true,
+                kind: ProviderKind::Compatible,
                 name: String::new(),
                 base_url: "http://localhost:11434".into(),
                 model: "qwen3".into(),
@@ -283,6 +302,57 @@ mod tests {
             env_of(&command, "WINGMAN_FAST_MODEL"),
             Some(Some("qwen3:4b".into()))
         );
+    }
+
+    #[test]
+    fn openai_and_gemini_are_named_to_the_service_without_a_url() {
+        for (kind, api) in [
+            (ProviderKind::OpenAi, "openai"),
+            (ProviderKind::Gemini, "gemini"),
+        ] {
+            let mut command = Command::new("wingman-service");
+            let connection = Connection::Provider {
+                settings: ProviderSettings {
+                    enabled: true,
+                    kind,
+                    model: "a-model".into(),
+                    web_search: true,
+                    ..Default::default()
+                },
+                token: Some("the-key".into()),
+            };
+            assert_eq!(connection.configure(&mut command), AuthMode::Provider);
+            let env = |name| env_of(&command, name);
+            assert_eq!(env("WINGMAN_PROVIDER_API"), Some(Some(api.into())));
+            assert_eq!(env("WINGMAN_PROVIDER_TOKEN"), Some(Some("the-key".into())));
+            assert_eq!(env("WINGMAN_MODEL"), Some(Some("a-model".into())));
+            assert_eq!(env("WINGMAN_WEB_SEARCH"), Some(Some("1".into())));
+            // The service knows their URLs; one from the environment is dropped.
+            assert_eq!(env("WINGMAN_PROVIDER_URL"), Some(None));
+            // The key goes nowhere Claude Code would look for one.
+            assert_eq!(env("ANTHROPIC_API_KEY"), None);
+        }
+    }
+
+    #[test]
+    fn an_anthropic_key_starts_the_service_in_api_key_mode() {
+        let mut command = Command::new("wingman-service");
+        let connection = Connection::Provider {
+            settings: ProviderSettings {
+                enabled: true,
+                kind: ProviderKind::Anthropic,
+                ..Default::default()
+            },
+            token: Some("sk-ant-test".into()),
+        };
+        assert_eq!(connection.configure(&mut command), AuthMode::ApiKey);
+        assert_eq!(
+            env_of(&command, "ANTHROPIC_API_KEY"),
+            Some(Some("sk-ant-test".into()))
+        );
+        // No model given: Claude Code's default, whatever the environment says.
+        assert_eq!(env_of(&command, "WINGMAN_MODEL"), Some(None));
+        assert_eq!(env_of(&command, "WINGMAN_PROVIDER_TOKEN"), None);
     }
 
     #[test]

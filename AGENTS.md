@@ -52,9 +52,11 @@ Check with `claude auth status`. If it isn't signed in, ask the person to run
 `claude auth login` (or `claude` and follow the prompts) themselves, and wait
 until they say they're done. Don't try to complete the sign-in for them.
 
-If they would rather use an Anthropic API key, that is their choice: they
-launch the app with `WINGMAN_AUTH=api_key` and `ANTHROPIC_API_KEY` set. Don't
-put the key anywhere yourself.
+If they would rather use an API key (Anthropic, OpenAI or Gemini), that is
+their choice: they paste it in the app themselves (Assistant ▸ Model
+Provider…), which keeps it in md-wingman's own keychain. With an OpenAI or
+Gemini key, Claude Code isn't needed at all. Don't put the key anywhere
+yourself.
 
 If they want a model other than Claude, such as OpenRouter or a local model
 in Ollama or LM Studio, Claude Code doesn't need to be signed in. They set it

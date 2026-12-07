@@ -272,12 +272,17 @@ impl Workspace {
                 Some(settings) => {
                     let token = match token {
                         Some(token) => Some(token),
-                        None => tokens.load().map_err(|e| {
+                        None => tokens.load(settings.kind.keychain_account()).map_err(|e| {
                             format!(
                                 "Couldn't read the model provider's token from md-wingman's keychain: {e}"
                             )
                         })?,
                     };
+                    if let (Some(owner), None) = (settings.kind.key_owner(), &token) {
+                        return Err(format!(
+                            "There's no {owner} API key saved. Add one in Assistant ▸ Model Provider…."
+                        ));
+                    }
                     Connection::Provider { settings, token }
                 }
             };
