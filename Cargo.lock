@@ -4224,6 +4224,7 @@ dependencies = [
  "gpui-kit",
  "keyring",
  "log",
+ "markdown",
  "objc2 0.6.5",
  "security-framework 3.7.0",
  "security-framework-sys",

@@ -338,6 +338,7 @@ It opens only when you ask, and the cursor stays in your text. ⌘/ again, or ×
 |---|---|
 | ⌘N / ⌘O / ⌘S / ⇧⌘S | New / Open / Save / Save As |
 | ⌘P | Switch between raw Markdown and the preview |
+| ⇧⌘O | Show or hide the outline beside the preview |
 | ⌘E | Copy-edit the selection, or the paragraph under the cursor |
 | ⇧⌘C | Fact-check the selection, or the paragraph under the cursor |
 | ⇧⌘R | Find references for the selection, or the paragraph under the cursor |

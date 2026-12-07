@@ -100,6 +100,16 @@ impl Finding {
         matches!(self.kind, FindingKind::Claim(_))
     }
 
+    /// The colour to paint the quote with in the preview, which can only
+    /// tint text: the editor's background tint, or its underline's colour
+    /// made faint. A quiet finding has none.
+    pub fn preview_color(&self) -> Option<Hsla> {
+        let underline = self.style.underline.as_ref().and_then(|u| u.color);
+        self.style
+            .background_color
+            .or(underline.map(|color| color.opacity(0.22)))
+    }
+
     /// For a reference whose quote couldn't be found: anchor it to text it
     /// should be cited after instead, without highlighting it.
     pub fn quiet(mut self) -> Self {
@@ -472,7 +482,9 @@ impl Workspace {
             return;
         };
         if self.mode == ViewMode::Preview {
-            self.set_mode(ViewMode::Raw, window, cx);
+            // Stay in the preview: scroll to the words and light them.
+            self.show_in_preview(range, cx);
+            return;
         }
         self.editor().update(cx, |state, cx| {
             state.set_selected_range(range, cx);
@@ -482,7 +494,14 @@ impl Workspace {
 
     /// The live claims under the cursor or selection.
     pub(crate) fn claims_at_cursor(&self, cx: &App) -> Vec<u64> {
-        let selection = self.editor().read(cx).selected_range();
+        let selection = match self.mode {
+            ViewMode::Raw => self.editor().read(cx).selected_range(),
+            // In the preview, the selection stands in for the cursor.
+            ViewMode::Preview => match self.preview_selection(cx) {
+                Some(selection) => selection,
+                None => return Vec::new(),
+            },
+        };
         self.findings
             .iter()
             .filter(|f| f.is_claim() && f.visible())
