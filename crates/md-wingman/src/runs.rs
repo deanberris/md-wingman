@@ -887,7 +887,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_finding(
+    pub(crate) fn render_finding(
         &self,
         section: &str,
         f: &Finding,

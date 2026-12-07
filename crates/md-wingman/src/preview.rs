@@ -19,8 +19,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::document::split_front_matter;
+use crate::findings::Finding;
 use crate::footnotes::{self, FootnotePlugin, Mark, ReferencePlugin};
 use crate::outline::{self, Entry, Kind};
+use crate::overlay::{self, Overlay};
 use crate::workspace::{ViewMode, Workspace};
 
 /// Comfortable line length for reading the preview.
@@ -45,6 +47,8 @@ const FLASH: Duration = Duration::from_millis(1200);
 /// The navigation pane's width, and how far each level is drawn in.
 const OUTLINE_WIDTH: f32 = 240.;
 const OUTLINE_INDENT: f32 = 12.;
+/// How wide a finding's bubble is.
+const BUBBLE_WIDTH: f32 = 360.;
 
 pub struct Preview {
     state: Entity<TextViewState>,
@@ -53,6 +57,13 @@ pub struct Preview {
     /// Where the body the view renders starts in the document: after the
     /// front matter, which is drawn apart from it.
     body_start: usize,
+    /// The text the view is given: the body with the findings' quotes made
+    /// links, so a click on one is heard of.
+    overlay: Overlay,
+    /// The quotes the overlay was made for, as ranges of the body.
+    quotes: Vec<(u64, Range<usize>)>,
+    /// The finding whose bubble is open, and where it was clicked.
+    bubble: Option<(u64, Point<Pixels>)>,
     /// A place in the document to scroll to once the view has parsed the
     /// text it is in.
     pending_reveal: Option<Range<usize>>,
@@ -99,6 +110,9 @@ impl Preview {
             state,
             scroll: ScrollHandle::new(),
             body_start: 0,
+            overlay: Overlay::default(),
+            quotes: Vec::new(),
+            bubble: None,
             pending_reveal: None,
             align: Rc::new(Cell::new(Align::Nearest)),
             footnotes: Vec::new(),
@@ -119,7 +133,7 @@ impl Preview {
     /// edit it may still be of the text before it.
     fn rendered(&self, body: &str, cx: &App) -> Option<RenderedText> {
         let rendered = self.state.read(cx).rendered_text();
-        (rendered.source() == body).then_some(rendered)
+        (self.overlay.body == body && rendered.source() == self.overlay.text).then_some(rendered)
     }
 
     /// How many places cite the footnote labelled `label`.
@@ -136,8 +150,10 @@ impl Preview {
         footnotes.next() == Some(label)
     }
 
-    /// Which of the citations of `label` starts at `start` in the body.
+    /// Which of the citations of `label` starts at `start` in the view's
+    /// text.
     pub(crate) fn citation_index(&self, label: &str, start: usize) -> usize {
+        let start = self.overlay.to_body_offset(start);
         footnotes::citations(&self.footnotes, label)
             .position(|range| range.start == start)
             .unwrap_or(0)
@@ -150,17 +166,42 @@ impl Workspace {
     pub(crate) fn sync_preview(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
         let (_, body) = split_front_matter(&text);
-        self.preview.body_start = text.len() - body.len();
-        if self.preview.state.read(cx).rendered_text().source() != body {
+        let start = text.len() - body.len();
+        let quotes = self.preview_quotes(start, cx);
+        let same_body = self.preview.body_start == start && self.preview.overlay.body == body;
+        if same_body && self.preview.quotes == quotes {
+            return;
+        }
+        self.preview.body_start = start;
+        if !same_body {
             // Ranges of the old text mean nothing in the new.
             self.preview.selection = None;
+            self.preview.bubble = None;
+            self.preview.footnotes = footnotes::marks(body);
+            self.preview.outline = outline::outline(body);
+            self.sync_footnote_views(body, cx);
         }
-        self.preview.footnotes = footnotes::marks(body);
-        self.preview.outline = outline::outline(body);
-        self.sync_footnote_views(body, cx);
+        self.preview.overlay = overlay::overlay(body, &quotes);
+        self.preview.quotes = quotes;
+        let shown = self.preview.overlay.text.clone();
         self.preview
             .state
-            .update(cx, |state, cx| state.set_text(body, cx));
+            .update(cx, |state, cx| state.set_text(&shown, cx));
+    }
+
+    /// The quotes of the findings the preview shows, as ranges of the body,
+    /// which starts at `start` in the document.
+    fn preview_quotes(&self, start: usize, cx: &App) -> Vec<(u64, Range<usize>)> {
+        let shown = self
+            .findings
+            .iter()
+            .filter(|f| f.visible() && f.preview_color().is_some());
+        shown
+            .filter_map(|f| {
+                let range = self.finding_range(f.id, cx)?;
+                Some((f.id, range.start.checked_sub(start)?..range.end - start))
+            })
+            .collect()
     }
 
     /// Where a range of the document (in bytes of its Markdown) is in the
@@ -172,6 +213,7 @@ impl Workspace {
         let start = self.preview.body_start;
         let body = text.get(start..)?;
         let source = source.start.checked_sub(start)?..source.end.checked_sub(start)?;
+        let source = self.preview.overlay.to_view(source);
         self.preview.rendered(body, cx)?.range_for_source(source)
     }
 
@@ -314,8 +356,11 @@ impl Workspace {
     /// does, and the place just gone to.
     pub(crate) fn refresh_preview_highlights(&mut self, cx: &mut Context<Self>) {
         if self.mode != ViewMode::Preview {
+            self.preview.bubble = None;
             return;
         }
+        // A finding that came or went changes which quotes are links.
+        self.sync_preview(cx);
         let text = self.text(cx);
         let Some(body) = text.get(self.preview.body_start..) else {
             return;
@@ -374,6 +419,7 @@ impl Workspace {
             return;
         }
         let selected = self.preview.state.read(cx).selected_source_range();
+        let selected = selected.map(|range| self.preview.overlay.to_body(range));
         match selected.filter(|range| !range.is_empty()) {
             Some(range) => self.preview.selection = Some((range, None)),
             None => {
@@ -533,6 +579,13 @@ impl Workspace {
         rendered.as_str().to_string()
     }
 
+    /// The Markdown the view was given, for tests.
+    #[cfg(test)]
+    pub(crate) fn preview_markdown(&self, cx: &App) -> String {
+        let rendered = self.preview.state.read(cx).rendered_text();
+        rendered.source().to_string()
+    }
+
     /// Brings a line the view wants seen into the pane, which is a plain
     /// scrolling div and so doesn't follow the view's own scroll requests.
     fn reveal_handler(&self) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
@@ -564,9 +617,19 @@ impl Workspace {
         let extensions = MarkdownExtensions::default()
             .plugin(ReferencePlugin(cx.weak_entity()))
             .plugin(FootnotePlugin(cx.weak_entity()));
+        let workspace = cx.weak_entity();
         let view = TextView::new(&self.preview.state)
             .markdown_extensions(extensions)
-            .on_reveal(self.reveal_handler());
+            .on_reveal(self.reveal_handler())
+            .on_link_click(move |url, event, _, cx| {
+                let Some(id) = overlay::finding_of(url) else {
+                    cx.open_url(url);
+                    return;
+                };
+                let at = event.position();
+                let _ = workspace.update(cx, |ws, cx| ws.open_bubble(id, at, cx));
+            });
+        let bubble = self.render_bubble(cx);
         let outline = (self.settings.preview_outline && !self.preview.outline.is_empty())
             .then(|| self.render_outline(cx));
         let document = div()
@@ -576,6 +639,9 @@ impl Workspace {
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.preview.scroll)
+            // The bubble sits where the click was, not on the text, so it
+            // doesn't outlive a scroll.
+            .on_scroll(cx.listener(|this, _, _, cx| this.close_bubble(cx)))
             .child(
                 h_flex().w_full().justify_center().child(
                     div()
@@ -594,7 +660,59 @@ impl Workspace {
             .size_full()
             .children(outline)
             .child(document)
+            .children(bubble)
             .into_any_element()
+    }
+
+    /// Opens the bubble of the finding `id` at `at`, where its words were
+    /// clicked.
+    pub(crate) fn open_bubble(&mut self, id: u64, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.finding(id).is_some_and(Finding::visible) {
+            return;
+        }
+        self.preview.bubble = Some((id, at));
+        cx.notify();
+    }
+
+    pub(crate) fn close_bubble(&mut self, cx: &mut Context<Self>) {
+        if self.preview.bubble.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The finding whose bubble is open, if it is still one to act on.
+    pub(crate) fn bubble_finding(&self) -> Option<u64> {
+        let (id, _) = self.preview.bubble?;
+        self.finding(id).filter(|f| f.visible()).map(|f| f.id)
+    }
+
+    /// A finding's bubble: what the sidebar says of it, with the same ways
+    /// to act on it, floating by the words it is about. It takes no room
+    /// in the text and goes away with a click elsewhere.
+    fn render_bubble(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (_, at) = self.preview.bubble?;
+        let finding = self.finding(self.bubble_finding()?)?;
+        let theme = cx.theme().clone();
+        let card = self.render_finding("bubble", finding, &theme, cx);
+        let bubble = div()
+            .id("finding-bubble")
+            .test_support()
+            .occlude()
+            .w(px(BUBBLE_WIDTH))
+            .mt_3()
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .shadow_lg()
+            .child(card)
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_bubble(cx)));
+        let placed = anchored()
+            .position(at)
+            .snap_to_window_with_margin(px(8.))
+            .child(bubble);
+        Some(deferred(placed).with_priority(1).into_any_element())
     }
 }
 

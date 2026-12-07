@@ -16,6 +16,7 @@ mod jev;
 mod keychain;
 mod logging;
 mod outline;
+mod overlay;
 mod prefilter;
 mod preview;
 mod provider;
