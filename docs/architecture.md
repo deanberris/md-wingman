@@ -159,3 +159,7 @@ needing a separate install, but the embedded executable is about 380 MB. Packagi
 ## UI toolkit
 
 See [toolkit-choice.md](toolkit-choice.md).
+
+## iPhone and iPad
+
+A companion app is proposed, not built. See [ios-companion.md](ios-companion.md).
