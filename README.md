@@ -332,11 +332,36 @@ Help ▸ Markdown Guide (⌘/), or the **?** at the top of the sidebar, opens a 
 emphasis, links, images, footnotes, headings, lists, quotes, code, rules and tables, with the shortcuts that type them.
 It opens only when you ask, and the cursor stays in your text. ⌘/ again, or ×, puts it away.
 
+### Projects: a folder of Markdown files
+
+File ▸ Open Folder… (⌥⌘O), or `md-wingman FOLDER`, opens a folder as a project. A **Files** pane beside the editor lists
+its Markdown files (`.md`, `.markdown`, `.mdx`) under their folders, with a filter that matches names and titles; a click
+opens a file. ⇧⌘E, or **Files** in the toolbar, hides the pane and brings it back, and the folder comes back at the next
+launch. Nothing is added to the folder, and a file with unsaved changes is never left or written without your say: save
+it first.
+
+Links between the files are plain Markdown, `[text](other.md#section)`, so the posts read the same anywhere else. A
+section is named as GitHub and most site generators name it: the heading in lower case, without punctuation, with
+hyphens for spaces.
+
+- **Following a link.** Click it in the preview, ⌘-click it in the editor, or press ⌥⏎ with the cursor in it. A link to
+  another file opens it at the section named, `#section` goes to the heading in the same file, and ⌥⌘← goes back.
+- **Writing a link.** After `](`, a menu at the caret offers the files of the folder, narrowed by what you type; after
+  `#`, the sections of the file named (or of this one). Typing `[[` looks a file or section up by name and writes a
+  plain link to it, text and all. ⏎ takes the suggestion and Esc puts the menu away. It opens only while a link is being
+  written, so writing anything else goes on as ever. Section links within one document work without a folder too.
+- **Keeping links whole.** Under the files, the pane says which files link to the one open, and which of its own links
+  name a file or section that isn't there. A click goes to the link.
+
+The folder is read in the background, and again when you save and when the window comes back to the front.
+
 ### Keys
 
 | Keys | Action |
 |---|---|
 | ⌘N / ⌘O / ⌘S / ⇧⌘S | New / Open / Save / Save As |
+| ⌥⌘O / ⇧⌘E | Open a folder as a project / show or hide its files |
+| ⌥⏎ / ⌥⌘← | Follow the link under the cursor / go back |
 | ⌘P | Switch between raw Markdown and the preview |
 | ⇧⌘O | Show or hide the outline beside the preview |
 | ⌘E | Copy-edit the selection, or the paragraph under the cursor |
@@ -377,6 +402,8 @@ divider, and you can edit it by hand. Missing fields take their defaults.
   "editor_font": null,
   "editor_font_size": 14,
   "preview_font": null,
+  "project": null,
+  "show_files": true,
   "setup_done": false,
   "check_for_updates": true,
   "update_prereleases": true
@@ -391,9 +418,11 @@ changes it. `continuous` turns on checking as you write.
 `continuous_fact_check` to `false` to copy-edit only, since fact-checks search
 the web and take longer. `jev_threshold` is the grade, from 0 to 1, that a
 paragraph must score above for the pre-filter to act on it. `appearance` is
-`"system"`, `"light"` or `"dark"`. `setup_done` is set once you finish setup with Claude Code signed in, so setup stops
-opening at launch. `check_for_updates` and `update_prereleases` are described under [Updates](#updates). A `null` font
-means the default: Menlo for
+`"system"`, `"light"` or `"dark"`. `project` is the folder last opened as a
+[project](#projects-a-folder-of-markdown-files), and `show_files` whether its files are listed beside the editor.
+`setup_done` is set once you finish setup with Claude Code signed in, so setup stops opening at launch.
+`check_for_updates` and `update_prereleases` are described under [Updates](#updates). A `null` font means the default:
+Menlo for
 the editor and the system font for the preview.
 
 ### Logs

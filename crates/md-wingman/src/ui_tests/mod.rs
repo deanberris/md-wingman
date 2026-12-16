@@ -14,6 +14,7 @@ mod findings;
 mod format;
 mod guide;
 mod preview;
+mod project;
 mod provider;
 mod quit;
 mod review;

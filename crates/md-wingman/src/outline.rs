@@ -122,7 +122,7 @@ fn label_of(node: &Node, kind: &Kind) -> String {
 }
 
 /// A node's text without its markup, with a space between its parts.
-fn plain_text(node: &Node) -> String {
+pub(crate) fn plain_text(node: &Node) -> String {
     match node {
         Node::Text(text) => text.value.clone(),
         Node::InlineCode(code) => code.value.clone(),
