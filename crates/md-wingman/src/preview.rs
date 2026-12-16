@@ -621,9 +621,10 @@ impl Workspace {
         let view = TextView::new(&self.preview.state)
             .markdown_extensions(extensions)
             .on_reveal(self.reveal_handler())
-            .on_link_click(move |url, event, _, cx| {
+            .on_link_click(move |url, event, window, cx| {
                 let Some(id) = overlay::finding_of(url) else {
-                    cx.open_url(url);
+                    // Another file of the project, a section, or the web.
+                    let _ = workspace.update(cx, |ws, cx| ws.follow_link(url, window, cx));
                     return;
                 };
                 let at = event.position();

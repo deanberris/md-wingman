@@ -43,6 +43,11 @@ pub struct Settings {
     pub preview_font: Option<String>,
     /// Show the outline of the document's blocks beside the preview.
     pub preview_outline: bool,
+    /// The folder of Markdown files last opened as a project, opened again
+    /// at launch.
+    pub project: Option<PathBuf>,
+    /// Show the project's files beside the editor.
+    pub show_files: bool,
     /// Log at debug level (Help ▸ Verbose Logging). `WINGMAN_LOG` wins.
     pub verbose_logging: bool,
     /// The setup wizard was finished with Claude Code signed in, so it
@@ -87,6 +92,8 @@ impl Default for Settings {
             editor_font_size: 14.,
             preview_font: None,
             preview_outline: true,
+            project: None,
+            show_files: true,
             verbose_logging: false,
             setup_done: false,
             provider: Default::default(),

@@ -11,8 +11,8 @@ Every behaviour change gets a test, and every bug fix gets one that fails withou
 ## Headless UI tests (Rust)
 
 They live in `crates/md-wingman/src/ui_tests/`, one module per area (`assistant`, `continuous`, `findings`, `review`,
-`setup`, `quit`, `about`, `view`, `contract`). They run the real `Workspace` in a gpui test window with fakes in place
-of the service, TypeSafe, the Keychain and the settings file, so they need no login or network.
+`setup`, `quit`, `about`, `view`, `project`, `contract`). They run the real `Workspace` in a gpui test window with fakes
+in place of the service, TypeSafe, the Keychain and the settings file, so they need no login or network.
 
 Shape of a test:
 

@@ -1,6 +1,6 @@
 //! md-wingman: a Markdown editor with a Claude writing assistant beside it.
 //!
-//! Usage: md-wingman [FILE]
+//! Usage: md-wingman [FILE or FOLDER]
 
 mod about;
 mod appearance;
@@ -8,17 +8,20 @@ mod assistant;
 mod continuous;
 mod dictation;
 mod document;
+mod files;
 mod findings;
 mod footnotes;
 mod format;
 mod guide;
 mod jev;
 mod keychain;
+mod links;
 mod logging;
 mod outline;
 mod overlay;
 mod prefilter;
 mod preview;
+mod project;
 mod provider;
 mod quit;
 mod reflow;
@@ -47,6 +50,10 @@ actions!(
     [
         NewFile,
         Open,
+        OpenFolder,
+        ToggleFiles,
+        FollowLink,
+        GoBack,
         Save,
         SaveAs,
         TogglePreview,
@@ -109,6 +116,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(key!("n"), NewFile, None),
         KeyBinding::new(key!("o"), Open, None),
+        KeyBinding::new(key!("alt-o"), OpenFolder, None),
+        KeyBinding::new(key!("shift-e"), ToggleFiles, None),
+        KeyBinding::new("alt-enter", FollowLink, None),
+        KeyBinding::new(key!("alt-left"), GoBack, None),
         KeyBinding::new(key!("s"), Save, None),
         KeyBinding::new(key!("shift-s"), SaveAs, None),
         KeyBinding::new(key!("p"), TogglePreview, None),
@@ -133,6 +144,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 fn main() {
     let path = std::env::args_os().nth(1).map(PathBuf::from);
+    // From the root, so a file opened later is known to be in the folder.
+    let path = path.map(|p| std::path::absolute(&p).unwrap_or(p));
     logging::init();
     if let Some(p) = &path {
         log::info!("opening {} from the command line", p.display());
@@ -161,9 +174,13 @@ fn main() {
                 Menu::new("File").items([
                     MenuItem::action("New", NewFile),
                     MenuItem::action("Open…", Open),
+                    MenuItem::action("Open Folder…", OpenFolder),
                     MenuItem::separator(),
                     MenuItem::action("Save", Save),
                     MenuItem::action("Save As…", SaveAs),
+                    MenuItem::separator(),
+                    MenuItem::action("Follow Link", FollowLink),
+                    MenuItem::action("Back", GoBack),
                 ]),
                 Menu::new("Edit").items([
                     MenuItem::action("Undo", Undo),
@@ -178,6 +195,7 @@ fn main() {
                 ]),
                 Menu::new("Format").items(format::menu_items()),
                 Menu::new("View").items([
+                    MenuItem::action("Toggle Files", ToggleFiles),
                     MenuItem::action("Toggle Preview", TogglePreview),
                     MenuItem::action("Toggle Outline", ToggleOutline),
                     MenuItem::action("Toggle Ruler", ToggleRuler),

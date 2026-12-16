@@ -72,6 +72,8 @@ pub struct Workspace {
     document: Document,
     pub(crate) mode: ViewMode,
     pub(crate) preview: crate::preview::Preview,
+    /// The folder of Markdown files the document is one of.
+    pub(crate) project: crate::files::Project,
     dirty: bool,
     pub(crate) assistant: Option<Assistant>,
     pub(crate) service_status: ServiceStatus,
@@ -171,12 +173,14 @@ impl Workspace {
         }
         crate::logging::apply_settings(&settings);
         crate::logging::log_settings(&settings);
+        let project = crate::files::Project::new(&editor, window, cx);
         let mut this = Self {
             focus_handle: cx.focus_handle(),
             editor,
             document: Document::untitled(),
             mode: ViewMode::Raw,
             preview: crate::preview::Preview::new(cx),
+            project,
             dirty: false,
             assistant: None,
             service_status: ServiceStatus::Starting,
@@ -213,8 +217,14 @@ impl Workspace {
                 .unwrap_or(true)
         });
         this.apply_appearance(window, cx);
-        if let Some(path) = path {
-            this.open_path(path, window, cx);
+        match path {
+            // A folder: the project to work in.
+            Some(path) if path.is_dir() => this.open_project(path, cx),
+            Some(path) => {
+                this.restore_project(cx);
+                this.open_path(path, window, cx);
+            }
+            None => this.restore_project(cx),
         }
         if settings_error.is_some() {
             this.notice = settings_error.map(Into::into);
@@ -327,6 +337,7 @@ impl Workspace {
         if self.mode == ViewMode::Preview {
             self.sync_preview(cx);
         }
+        self.links_changed(cx);
     }
 
     /// Re-renders the sidebar when the fact-checks under the cursor (or
@@ -366,6 +377,10 @@ impl Workspace {
 
     pub(crate) fn document_path(&self) -> Option<PathBuf> {
         self.document.path().map(PathBuf::from)
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.dirty
     }
 
     pub(crate) fn editor(&self) -> &Entity<EditorState> {
@@ -447,6 +462,9 @@ impl Workspace {
                     self.save_claims(cx);
                 }
                 self.set_dirty(false);
+                // The project hears of the file's new headings and links.
+                self.links_changed(cx);
+                self.read_project(cx);
                 log::info!(
                     "saved {} ({})",
                     self.document.display_name(),
@@ -531,6 +549,7 @@ impl Workspace {
             .path()
             .and_then(|p| p.parent())
             .map(PathBuf::from)
+            .or_else(|| self.project.root.clone())
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
         let name = match self.document.path() {
@@ -653,7 +672,12 @@ impl Workspace {
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let name = self.document.display_name();
+        // In a project, where the file is in it.
+        let name = match self.document_in_project() {
+            Some(rel) => rel.display().to_string(),
+            None => self.document.display_name(),
+        };
+        let files = self.project.root.is_some();
         h_flex()
             .h(px(40.))
             .px_4()
@@ -676,6 +700,18 @@ impl Workspace {
             .child(
                 h_flex()
                     .gap_1()
+                    .when(files, |row| {
+                        row.child(
+                            Button::new("toggle-files")
+                                .label("Files")
+                                .small()
+                                .ghost()
+                                .selected(self.settings.show_files)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.on_toggle_files(&crate::ToggleFiles, window, cx)
+                                })),
+                        )
+                    })
                     .when(self.mode == ViewMode::Preview, |row| {
                         row.child(
                             Button::new("toggle-outline")
@@ -825,6 +861,10 @@ impl Render for Workspace {
             .capture_action(cx.listener(Self::on_paste_capture))
             .on_action(cx.listener(Self::on_new))
             .on_action(cx.listener(Self::on_open))
+            .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_toggle_files))
+            .on_action(cx.listener(Self::on_follow_link))
+            .on_action(cx.listener(Self::on_go_back))
             .on_action(cx.listener(Self::on_save))
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_toggle_preview))
@@ -881,11 +921,18 @@ impl Render for Workspace {
                                 .size(px(width * (1. - fraction)))
                                 .size_range(px(EDITOR_MIN)..Pixels::MAX)
                                 .child(
-                                    v_flex().size_full().child(self.render_toolbar(cx)).child(
-                                        div()
+                                    h_flex().size_full().children(self.render_files(cx)).child(
+                                        v_flex()
                                             .flex_1()
-                                            .min_h_0()
-                                            .child(self.render_document(window, cx)),
+                                            .min_w_0()
+                                            .h_full()
+                                            .child(self.render_toolbar(cx))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .child(self.render_document(window, cx)),
+                                            ),
                                     ),
                                 ),
                         )
